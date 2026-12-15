@@ -1,13 +1,13 @@
 using UnityEngine;
 
-public class Player_Job_Scripts : MonoBehaviour
+public class PlayerJobScripts : MonoBehaviour
 {
-    public Job Player_Job;
+    public Job PlayerJob;
 
     public void Turn_Start()
     {
         // 마피아행동
-        if (Player_Job.PlayerID == 1)
+        if (PlayerJob.PlayerID == 1)
         {
             
         }
