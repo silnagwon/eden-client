@@ -101,9 +101,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4088604414067395745}
-  - component: {fileID: 244406927289539496}
   - component: {fileID: 7238564839088240053}
   - component: {fileID: 4381873704032368448}
+  - component: {fileID: -4629741110043815500}
   m_Layer: 0
   m_Name: Player 1
   m_TagString: Untagged
@@ -127,19 +127,6 @@ Transform:
   - {fileID: 1431724119165843404}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &244406927289539496
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8576372357064935397}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 379576f36188dc44bac51a34e91c8345, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Player_Job_Scripts
-  Player_Job: {fileID: 11400000, guid: 51b65e140ea26cc48abe067db2449512, type: 2}
 --- !u!114 &7238564839088240053
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -165,3 +152,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3018f0886cde24243bd543934f60f974, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHandManager
+--- !u!114 &-4629741110043815500
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8576372357064935397}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 379576f36188dc44bac51a34e91c8345, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Player_Job_Scripts
+  Player_Job: {fileID: 11400000, guid: 51b65e140ea26cc48abe067db2449512, type: 2}
