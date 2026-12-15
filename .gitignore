@@ -136,3 +136,10 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Rider
+.idea/
+
+# NuGetForUnity
+/Assets/Packages/
+/Assets/Packages.meta
