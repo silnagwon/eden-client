@@ -3,6 +3,15 @@ using UnityEngine;
 [CreateAssetMenu(fileName = "Job", menuName = "Scriptable Objects/Job")]
 public class Job : ScriptableObject
 {
-    public int PlayerID;
+    public enum PlayerID
+    {
+        Mafia = 1,
+        Citizen = 2,
+        Police = 3,
+        Doctor = 4
+    }
     //1이면 마피아
+    //2 시민
+    //3 경찰
+    //4 의사
 }
