@@ -2,7 +2,7 @@ using UnityEngine;
 
 public class HPScripts : MonoBehaviour
 {
-    [SerializeField] int Hp;
+    public int Hp;
     public bool isPlayerSituation = true;  // 트루면 살아있 false 죽었
     public void Damage(int damage)
     {

@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public class PlayerHandManager : MonoBehaviour
 {
-    // public List<Card> PlayerHands;
+    public List<CardData> PlayerHands;
 }
+    
