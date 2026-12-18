@@ -10,8 +10,10 @@ public class Job : ScriptableObject
         Police = 3,
         Doctor = 4
     }
-    //1이면 마피아
-    //2 시민
-    //3 경찰
-    //4 의사
+    /* --- 명세 ---
+    1 이면 마피아
+    2 시민
+    3 경찰
+    4 의사
+       --- ---- --- */
 }

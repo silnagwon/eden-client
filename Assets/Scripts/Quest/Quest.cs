@@ -4,9 +4,9 @@ using System.Collections.Generic;
 
 public class Quest : MonoBehaviour
 {
-
+    
     // Data
-
+    
     public GameObject Playerobject;
     public PlayerInfo _PlayerInfo;
     
@@ -16,10 +16,10 @@ public class Quest : MonoBehaviour
 
     // 메인 퀘스트 점수
     public int MainQuestScore = 2;
-
+    
     // 서브 퀘스트 점수
     public int SubQuestScore;
-
+    
     // 서브 퀘스트 종류
     public enum SubQuestType
     {
@@ -47,9 +47,9 @@ public class Quest : MonoBehaviour
 
     // 특정 플레이어 기절 퀘스트 대상
     private PlayerInfo TargetPlayer;
-
+    
     // Start
-
+    
     void Start()
     {
         _PlayerInfo = Playerobject.GetComponent<PlayerInfo>();
