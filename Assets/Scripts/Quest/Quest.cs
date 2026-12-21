@@ -9,6 +9,6 @@ public abstract class Quest : MonoBehaviour
         // NoKnockout,     // 기절하지 않고 라운드 종료
         // FirstKnockout   // 가장 먼저 기절
 
-        public CardData UsedCard;
+        public PlayerLegacy.CardData UsedCard;
         public int DownedPlayer;
 }

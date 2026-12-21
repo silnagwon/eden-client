@@ -1,7 +1,10 @@
 using UnityEngine;
 
-[CreateAssetMenu(fileName = "CardData", menuName = "Scriptable Objects/CardData")]
-public class CardData : ScriptableObject
+namespace PlayerLegacy
 {
-    public int CardId;
+    [CreateAssetMenu(fileName = "CardData", menuName = "Scriptable Objects/CardData")]
+    public class CardData : ScriptableObject
+    {
+        public int CardId;
+    }
 }
