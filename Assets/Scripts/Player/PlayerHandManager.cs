@@ -3,6 +3,5 @@ using UnityEngine;
 
 public class PlayerHandManager : MonoBehaviour
 {
-    public List<CardData> PlayerHands;
+    public List<Eden.Player.CardData> PlayerHands;
 }
-    

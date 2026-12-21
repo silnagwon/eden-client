@@ -6,7 +6,7 @@ public class PlayerInfo : MonoBehaviour
     PlayerJobScripts playerJobScripts;
     public Job.PlayerID PlayerJob;
     PlayerHandManager playerHandManager;
-    public List<CardData> PlayerHands;
+    public List<Eden.Player.CardData> PlayerHands;
     HPScripts playerHPScripts;
     public int PayerHp;
     

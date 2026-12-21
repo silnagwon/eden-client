@@ -4,7 +4,7 @@ public class PlayerJobScripts : MonoBehaviour
 {
     public Job.PlayerID PlayerJob;
     private PlayerHandManager _playerHandManager;
-    private CardData _cardData;
+    private Eden.Player.CardData _cardData;
 
     private void Awake()
     {
