@@ -2,10 +2,15 @@ using UnityEngine;
 
 public class ButtonManager : MonoBehaviour
 {
+    public void Login()
+    {
+        Debug.Log("아직 회전하고 있다고???");
+    }
+    
     public void CreatRoom()
     {
         Debug.Log("CreatRoom");
-    }
+    } 
     public void JoinRoom()
     {
         Debug.Log("JoinRoom");
@@ -28,6 +33,6 @@ public class ButtonManager : MonoBehaviour
     }
     public void ShowJobInfo()
     {
-        Debug.Log("직업설명 보여줘");
+        Debug.Log("직업 설명 보여줘");
     }
 }
