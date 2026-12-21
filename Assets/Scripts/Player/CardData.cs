@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace Eden.Player
+namespace PlayerLegacy
 {
     [CreateAssetMenu(fileName = "CardData", menuName = "Scriptable Objects/CardData")]
     public class CardData : ScriptableObject

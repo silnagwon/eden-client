@@ -1577,28 +1577,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9844814f21be48e3b17b215d61351443, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CardSelectionTester
-  _card: {fileID: 0}
   _factory: {fileID: 4821473830486545530}
   _cardParent: {fileID: 6534593808883278231}
   _cardInstanceId: 1001
+  _playerPrefab: {fileID: 8503998848108629643, guid: 99f297b081ded2c4eb8ab7215b952336, type: 3}
   _playerIds: 65000000ca0000002f010000u
   _startButton: {fileID: 7880193514941376462}
   _status: {fileID: 1824847421844649726}
-  _healCard: {fileID: 0}
   _healCardParent: {fileID: 4230587559092520712}
   _healCardInstanceId: 1002
   _userPlayerId: 404
   _healStartButton: {fileID: 7830129103251160056}
-  _supplyCard: {fileID: 0}
   _supplyCardParent: {fileID: 8367821165598942114}
   _supplyCardInstanceId: 1003
   _supplyStartButton: {fileID: 4501018555410982654}
-  _defenseCard: {fileID: 0}
   _defenseCardParent: {fileID: 1432673741790915006}
   _defenseCardInstanceId: 1004
   _defenseStartButton: {fileID: 8963892541484262296}
   _nightDefenseStartButton: {fileID: 8004148894209965786}
-  _lootCard: {fileID: 0}
   _lootCardParent: {fileID: 7980803085383177564}
   _lootCardInstanceId: 1005
   _lootStartButton: {fileID: 3552882596297899463}
