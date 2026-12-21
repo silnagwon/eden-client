@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &2413979937974939292
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 200771105085955572}
+  - component: {fileID: 4539905940840053652}
+  m_Layer: 0
+  m_Name: CardFactory
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &200771105085955572
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2413979937974939292}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4539905940840053652
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2413979937974939292}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ef5ae7adfbc3ff44eaf7012322627980, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CardFactory
+  _database: {fileID: 11400000, guid: 190f2d1b861f4ec09c6e6c9978586a68, type: 2}
+  _prefabs:
+  - CardType: 0
+    Prefab: {fileID: 8252653134967781605, guid: a126ede85d0cc9748abdba8704f241f7, type: 3}
+  - CardType: 1
+    Prefab: {fileID: 3472538429440831870, guid: 5139c215c91af9a4687199f49110e5b8, type: 3}
+  - CardType: 2
+    Prefab: {fileID: 4706795880439623722, guid: 514720b89a99d1e44b124e45dce4201c, type: 3}
+  - CardType: 3
+    Prefab: {fileID: 9076266218104967810, guid: 4fd767a48b194c64ea81d0355b5fe50f, type: 3}
+  - CardType: 4
+    Prefab: {fileID: 1127526661170583964, guid: febbb16aeb73fdd4795ab14b3c5264a7, type: 3}
