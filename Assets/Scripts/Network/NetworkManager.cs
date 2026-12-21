@@ -1,0 +1,92 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Eden.Network.Protocol;
+using UnityEngine;
+
+namespace Eden.Network
+{
+    /// <summary>Unity 메인 스레드에서 사용합니다. 접속은 ConnectAsync 호출 시 시작합니다.</summary>
+    [DisallowMultipleComponent]
+    public sealed class NetworkManager : MonoBehaviour
+    {
+        [SerializeField] private string _host = "127.0.0.1";
+        [SerializeField, Range(1, 65535)] private int _port = TcpSession.DefaultPort;
+        [SerializeField, Min(1)] private int _packetsPerFrame = 64;
+        private CancellationTokenSource _connecting;
+        private TcpSession _session;
+
+        public bool IsConnected => _session?.IsConnected == true;
+        public event Action<IServerPacket> PacketReceived;
+        public event Action<Exception> Disconnected;
+
+        public Task ConnectAsync(CancellationToken cancellationToken = default) =>
+            ConnectAsync(_host, _port, cancellationToken);
+
+        public async Task ConnectAsync(string host, int port = TcpSession.DefaultPort,
+            CancellationToken cancellationToken = default)
+        {
+            if (!isActiveAndEnabled || _connecting != null || _session != null)
+                throw new InvalidOperationException("비활성 상태이거나 기존 연결이 남아 있습니다.");
+
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _connecting = attempt;
+            try
+            {
+                var session = await TcpSession.ConnectAsync(host, port, attempt.Token);
+                if (attempt.IsCancellationRequested)
+                {
+                    session.Dispose();
+                    throw new OperationCanceledException(attempt.Token);
+                }
+                _session = session;
+            }
+            finally
+            {
+                if (_connecting == attempt) _connecting = null;
+            }
+        }
+
+        public Task SendAsync(IRequest request)
+        {
+            if (_session == null) throw new InvalidOperationException("서버에 연결되지 않았습니다.");
+            return _session.SendAsync(request);
+        }
+
+        /// <summary>PacketReceived 대신 직접 폴링할 때 사용합니다.</summary>
+        public bool TryDequeue(out IServerPacket packet)
+        {
+            packet = null;
+            return _session != null && _session.TryDequeue(out packet);
+        }
+
+        private void Update()
+        {
+            var session = _session;
+            if (session == null) return;
+
+            // 소비자가 없는 동안에는 큐를 보존합니다.
+            for (int i = 0; i < _packetsPerFrame && _session == session && PacketReceived != null; i++)
+            {
+                if (!session.TryDequeue(out var packet)) break;
+                PacketReceived.Invoke(packet);
+            }
+
+            if (_session == session && session.Completion.IsCompleted && !session.HasPendingPackets)
+            {
+                _session = null;
+                Disconnected?.Invoke(session.DisconnectError);
+            }
+        }
+
+        public void Disconnect()
+        {
+            _connecting?.Cancel();
+            _connecting = null;
+            _session?.Dispose();
+            _session = null;
+        }
+
+        private void OnDisable() => Disconnect();
+    }
+}

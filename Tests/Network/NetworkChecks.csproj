@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+    <BackendDir Condition="'$(BackendDir)' == ''">../../../eden-backend/ConsoleApp1/eden-backend</BackendDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MemoryPack" Version="1.22.0" />
+    <Compile Include="../../Assets/Scripts/Network/Core/*.cs;../../Assets/Scripts/Network/Protocol/*.cs" />
+    <!-- 서버 프로젝트를 빌드하거나 실행하지 않고 규격 원본만 링크합니다. -->
+    <Compile Include="$(BackendDir)/core/dto/**/*.cs;$(BackendDir)/core/socket/IPacket.cs;$(BackendDir)/core/socket/PacketHeader.cs;$(BackendDir)/core/socket/PacketTarget.cs;$(BackendDir)/core/socket/PacketRegistry.cs" />
+    <Compile Include="$(BackendDir)/card/CardId.cs;$(BackendDir)/card/CardType.cs;$(BackendDir)/ingame/PlayerJob.cs" />
+  </ItemGroup>
+</Project>
