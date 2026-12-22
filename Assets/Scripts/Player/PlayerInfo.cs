@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Eden.Network.Protocol;
 using UnityEngine;
 
 public class PlayerInfo : MonoBehaviour
@@ -18,6 +19,10 @@ public class PlayerInfo : MonoBehaviour
     public bool IsLocalPlayer => Registry != null && Registry.LocalPlayerId == _playerId;
     public bool IsTargetable => _targetable && isActiveAndEnabled && IsInitialized;
     public Job.PlayerID PlayerJob => RequireReady(_job).PlayerJob;
+    public (string Nickname, uint ColorId, uint FaceId, bool IsReady)? Profile { get; private set; }
+    public bool IsMafiaTeammate { get; private set; }
+    public (QuestType Type, uint TargetPlayerId)? PersonalQuest { get; private set; }
+    public (QuestType Type, uint BonusScore)? CompletedQuest { get; private set; }
     public IReadOnlyList<Card> PlayerHands => RequireReady(_hand).PlayerHands;
     public int PayerHp => RequireReady(_hp).Hp;
 
@@ -47,6 +52,22 @@ public class PlayerInfo : MonoBehaviour
             throw new InvalidOperationException("이미 플레이어 ID가 지정되었습니다.");
 
         _playerId = playerId;
+    }
+
+    // 한 패킷의 변경 사항을 모두 적용한 뒤에만 기존 PlayerChanged 구독자에게 알린다.
+    internal void ApplyGameData((string Nickname, uint ColorId, uint FaceId, bool IsReady)? profile,
+        Job.PlayerID job, bool isMafiaTeammate, (QuestType Type, uint TargetPlayerId)? quest,
+        (QuestType Type, uint BonusScore)? completed)
+    {
+        if (Profile == profile && PlayerJob == job && IsMafiaTeammate == isMafiaTeammate &&
+            PersonalQuest == quest && CompletedQuest == completed) return;
+
+        Profile = profile;
+        _job.PlayerJob = job;
+        IsMafiaTeammate = isMafiaTeammate;
+        PersonalQuest = quest;
+        CompletedQuest = completed;
+        NotifyStateChanged();
     }
 
     // 선택 자격은 외부에서 제공한다. 체력이나 직업 값으로 규칙을 추정하지 않는다.

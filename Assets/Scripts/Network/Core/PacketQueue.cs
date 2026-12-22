@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using Eden.Network.Protocol;
 
@@ -8,7 +9,7 @@ namespace Eden.Network
     internal sealed class PacketQueue
     {
         private const int QueueLimit = 256;
-        private readonly ConcurrentQueue<IServerPacket> _packets = new();
+        private readonly ConcurrentQueue<(IServerPacket Packet, long Ticks)> _packets = new();
 
         internal bool IsEmpty => _packets.IsEmpty;
 
@@ -16,9 +17,17 @@ namespace Eden.Network
         {
             if (_packets.Count >= QueueLimit)
                 throw new IOException("수신 큐가 가득 찼습니다.");
-            _packets.Enqueue(packet);
+            _packets.Enqueue((packet, Stopwatch.GetTimestamp()));
         }
 
-        internal bool TryDequeue(out IServerPacket packet) => _packets.TryDequeue(out packet);
+        internal bool TryDequeue(out IServerPacket packet) => TryDequeue(out packet, out _);
+
+        internal bool TryDequeue(out IServerPacket packet, out double queuedSeconds)
+        {
+            bool found = _packets.TryDequeue(out var item);
+            packet = item.Packet;
+            queuedSeconds = found ? (Stopwatch.GetTimestamp() - item.Ticks) / (double)Stopwatch.Frequency : 0;
+            return found;
+        }
     }
 }

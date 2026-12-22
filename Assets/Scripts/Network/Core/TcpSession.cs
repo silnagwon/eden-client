@@ -59,6 +59,9 @@ namespace Eden.Network
         // 정상 수신한 마지막 패킷은 상대방이 연결을 닫은 뒤에도 소비할 수 있습니다.
         public bool TryDequeue(out IServerPacket packet) => Received.TryDequeue(out packet);
 
+        internal bool TryDequeue(out IServerPacket packet, out double queuedSeconds) =>
+            Received.TryDequeue(out packet, out queuedSeconds);
+
         private async Task RunAsync(NetworkStream stream, bool enableHeartbeat)
         {
             var send = ObserveAsync(_sender.RunAsync(stream, enableHeartbeat));

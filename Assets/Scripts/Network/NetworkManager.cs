@@ -21,7 +21,10 @@ namespace Eden.Network
 
         public bool IsConnected => _session?.IsConnected == true;
         public event Action<IServerPacket> PacketReceived;
+        internal double PacketReceivedAt { get; private set; }
         public event Action<Exception> Disconnected;
+        // 원격 종료 후에도 이미 수신한 알림은 전달한다. 새 연결 또는 명시적 종료 때만 이전 큐를 비운다.
+        internal event Action SessionReset;
 
         public Task ConnectAsync(CancellationToken cancellationToken = default) =>
             ConnectAsync(_host, _port, cancellationToken);
@@ -44,6 +47,7 @@ namespace Eden.Network
                 }
                 _session = session;
                 _received = session.Received;
+                SessionReset?.Invoke();
             }
             finally
             {
@@ -78,7 +82,8 @@ namespace Eden.Network
                 // 직접 폴링하는 소비자가 있으면 큐를 보존합니다. 원격 종료는 구독자가 없어도 완료합니다.
                 var listeners = PacketReceived;
                 if (!_dispatcher.HasHandlers && listeners == null) break;
-                if (!session.TryDequeue(out var packet)) break;
+                if (!session.TryDequeue(out var packet, out double queuedSeconds)) break;
+                PacketReceivedAt = Time.realtimeSinceStartupAsDouble - queuedSeconds;
                 _dispatcher.Dispatch(packet);
                 Notify(listeners, packet);
             }
@@ -109,6 +114,7 @@ namespace Eden.Network
             _session?.Dispose();
             _session = null;
             _received = null;
+            SessionReset?.Invoke();
         }
 
         private void OnDisable() => Disconnect();
