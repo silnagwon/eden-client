@@ -5,6 +5,7 @@ public class Job : ScriptableObject
 {
     public enum PlayerID
     {
+        Unknown = 0,
         Mafia = 1,
         Citizen = 2,
         Police = 3,

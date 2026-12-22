@@ -4,6 +4,9 @@ using MemoryPack;
 namespace Eden.Network.Protocol
 {
     [MemoryPackable]
+    public sealed partial class HeartbeatRequest : IRequest { }
+
+    [MemoryPackable]
     public sealed partial class ChatRequest : IRequest
     {
         public string message;

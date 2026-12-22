@@ -18,12 +18,15 @@ public sealed class PlayerCardAction : MonoBehaviour
     private Func<CardType, IReadOnlyList<uint>> _targetsFor;
     private DefenseCard.Timing? _timing;
     private LootCard.OptionsProvider _lootProvider;
+    private Func<bool> _isAllowed;
     private CancellationTokenSource _request;
 
     public bool IsBusy => _request != null;
     public bool IsSelecting => IsBusy && !IsSending;
     public bool IsSending { get; private set; }
     public bool IsWindowOpen => _usableIds != null;
+    public bool IsReady => _sender != null && HasLocalHand();
+    internal event Action Ready;
 
     public void Initialize(PlayerRegistry players, PlayerHandManager hand, ICardRequestSender sender)
     {
@@ -39,12 +42,19 @@ public sealed class PlayerCardAction : MonoBehaviour
         _owner = owner;
         _hand = hand;
         _sender = sender;
+        if (IsReady) Ready?.Invoke();
+    }
+
+    private void OnEnable()
+    {
+        if (IsReady) Ready?.Invoke();
     }
 
     // 한 번의 제출 기회를 외부에서 지정한다. 한 턴의 횟수나 방어 시점은 여기서 결정하지 않는다.
     public void OpenWindow(IReadOnlyList<uint> usableCardIds,
         Func<CardType, IReadOnlyList<uint>> targetsFor = null,
-        DefenseCard.Timing? timing = null, LootCard.OptionsProvider lootProvider = null)
+        DefenseCard.Timing? timing = null, LootCard.OptionsProvider lootProvider = null,
+        Func<bool> isAllowed = null)
     {
         if (!HasLocalHand())
             throw new InvalidOperationException("활성 로컬 플레이어의 손패가 필요합니다.");
@@ -57,6 +67,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         _targetsFor = targetsFor;
         _timing = timing;
         _lootProvider = lootProvider;
+        _isAllowed = isAllowed;
         _players.PlayerChanged += OnPlayerChanged;
         _hand.CardClicked += OnCardClicked;
     }
@@ -116,6 +127,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         _targetsFor = null;
         _timing = null;
         _lootProvider = null;
+        _isAllowed = null;
     }
 
     private void OnDisable() => CloseWindow();
@@ -125,7 +137,7 @@ public sealed class PlayerCardAction : MonoBehaviour
     {
         await Awaitable.MainThreadAsync();
         token.ThrowIfCancellationRequested();
-        if (IsBusy || !HasLocalHand() || !IsWindowOpen || !_usableIds.Contains(id) ||
+        if (IsBusy || !HasLocalHand() || !IsWindowOpen || _isAllowed?.Invoke() == false || !_usableIds.Contains(id) ||
             !_hand.TryGetCard(id, out var card) || !card.isActiveAndEnabled || !card.IsInitialized)
             return null;
 
@@ -162,7 +174,7 @@ public sealed class PlayerCardAction : MonoBehaviour
             }
 
             request.Token.ThrowIfCancellationRequested();
-            if (!HasLocalHand() || !IsWindowOpen || !_hand.TryGetCard(id, out var current) ||
+            if (!HasLocalHand() || !IsWindowOpen || _isAllowed?.Invoke() == false || !_hand.TryGetCard(id, out var current) ||
                 current != card || !current.isActiveAndEnabled || selection == null ||
                 selection.CardInstanceId != id || selection.CardType != type)
                 return null;

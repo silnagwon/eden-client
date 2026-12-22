@@ -4,6 +4,9 @@ using MemoryPack;
 namespace Eden.Network.Protocol
 {
     [MemoryPackable]
+    public sealed partial class HeartbeatResponse : IServerPacket { }
+
+    [MemoryPackable]
     public sealed partial class CreateRoomResponse : IServerPacket
     {
         public Result result;

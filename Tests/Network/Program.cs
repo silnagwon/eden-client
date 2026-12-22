@@ -33,6 +33,7 @@ IRequest[] requests =
     new RemoveRoomRequest { roomId = 1 }, new CustomizeCharacterRoomRequest { colorId = 1, faceId = 2 },
     new StartGameRequest { roomId = 1 }, new SetNicknameRequest { nickname = "이든" },
     new ReadyRequest { isReady = true }, new KickRequest { targetPlayerId = 42 },
+    new HeartbeatRequest(),
     new UseCardMorningRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue, targetPlayerId = 0 } } },
     new GuardAttackMorningRequest { useDefense = true, cardInstanceId = 0 },
     new EndTurnRequest(), new UseCardNightRequest { cardDatas = new[] { new CardUseData() } },
@@ -58,6 +59,35 @@ foreach (var type in inbound)
     Check(PacketCodec.Decode(frame).GetType().Name == type.Name, type.Name);
 }
 Console.WriteLine($"Server registry OK: {requests.Length} requests, {inbound.Length} responses/notifications");
+
+// 기본값만으로는 잡히지 않는 열거형 값, 점수와 ID의 필드 순서도 서버 원본으로 확인한다.
+var assigned = new Notifications.QuestAssignedNotification
+    { questType = EdenBackend.Core.Dto.QuestType.TargetFaint, targetPlayerId = uint.MaxValue };
+var completed = new Notifications.QuestCompletedNotification
+    { questType = assigned.questType, bonusScore = 17 };
+var settled = new Notifications.RoundResultNotification
+{
+    winnerTeam = EdenBackend.Core.Dto.Team.Citizen,
+    quests = [new Notifications.QuestResult { playerId = 7, questType = completed.questType, bonusScore = completed.bonusScore }],
+    scores = [new Notifications.PlayerScore { playerId = 7, score = 31 }, new Notifications.PlayerScore { playerId = 0, score = 9 }]
+};
+Check(PacketCodec.Decode(registry.Serialize(assigned)) is QuestAssignedNotification
+    { questType: QuestType.TargetFaint, targetPlayerId: uint.MaxValue }, "개인 퀘스트");
+Check(PacketCodec.Decode(registry.Serialize(completed)) is QuestCompletedNotification
+    { questType: QuestType.TargetFaint, bonusScore: 17 }, "퀘스트 완료");
+Check(PacketCodec.Decode(registry.Serialize(settled)) is RoundResultNotification
+    { winnerTeam: Team.Citizen, quests: [{ playerId: 7, questType: QuestType.TargetFaint, bonusScore: 17 }],
+      scores: [{ playerId: 7, score: 31 }, { playerId: 0, score: 9 }] }, "라운드 정산");
+Console.WriteLine("Quest and round result payloads OK");
+
+foreach (uint[] winners in new uint[][] { [0], [7, 0], [] })
+{
+    var ended = new Notifications.GameEndedNotification { roomId = 8, winnerIds = winners, scores = settled.scores };
+    Check(PacketCodec.Decode(registry.Serialize(ended)) is GameEndedNotification
+        { roomId: 8, scores: [{ playerId: 7, score: 31 }, { playerId: 0, score: 9 }] } result &&
+        result.winnerIds.SequenceEqual(winners), "게임 종료 결과");
+}
+Console.WriteLine("Single winner, shared win and interruption payloads OK");
 
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
@@ -107,7 +137,10 @@ await Exercise(async (session, stream) =>
     stream.Close();
     await session.Completion.WaitAsync(token);
     Check(session.DisconnectError == null, "정상 EOF");
-    Check(session.TryDequeue(out var a) && a is SetNicknameResponse { playerId: uint.MaxValue }, "분할 수신");
+    // 씬 로딩 등으로 소비가 늦은 경우에도 이미 큐에 들어온 시간은 타이머에 반영한다.
+    await Task.Delay(80, token);
+    Check(session.TryDequeue(out var a, out double queuedSeconds) && a is SetNicknameResponse { playerId: uint.MaxValue }, "분할 수신");
+    Check(queuedSeconds >= 0.05, "수신 큐 대기 시간");
     Check(session.TryDequeue(out var b) && b is HandUpdatedNotification
         { cards: [{ cardInstanceId: 17, cardId: CardId.LootCard }] }, "중첩 DTO");
     Check(session.TryDequeue(out var c) && c is SetNicknameResponse && !session.TryDequeue(out _), "병합 수신");

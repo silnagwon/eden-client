@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
@@ -16,7 +17,7 @@ namespace Eden.Network
         private readonly TcpClient _client;
         private readonly NetworkStream _stream;
         private readonly object _gate = new();
-        private readonly Queue<IServerPacket> _received = new();
+        private readonly Queue<(IServerPacket Packet, long Ticks)> _received = new();
         private readonly Queue<PendingWrite> _outgoing = new();
         private readonly SemaphoreSlim _signal = new(0);
         private bool _closed;
@@ -86,9 +87,18 @@ namespace Eden.Network
         }
 
         // 정상 수신한 마지막 패킷은 상대방이 연결을 닫은 뒤에도 소비할 수 있습니다.
-        public bool TryDequeue(out IServerPacket packet)
+        public bool TryDequeue(out IServerPacket packet) => TryDequeue(out packet, out _);
+
+        // Unity가 씬을 읽는 동안에도 소켓에서 먼저 받은 패킷의 대기 시간을 보존한다.
+        internal bool TryDequeue(out IServerPacket packet, out double queuedSeconds)
         {
-            lock (_gate) return _received.TryDequeue(out packet);
+            lock (_gate)
+            {
+                bool found = _received.TryDequeue(out var item);
+                packet = item.Packet;
+                queuedSeconds = found ? (Stopwatch.GetTimestamp() - item.Ticks) / (double)Stopwatch.Frequency : 0;
+                return found;
+            }
         }
 
         private async Task RunAsync()
@@ -140,7 +150,7 @@ namespace Eden.Network
                         // 상태 갱신을 조용히 누락하면 이후 게임 상태를 신뢰할 수 없습니다.
                         if (_received.Count >= QueueLimit)
                             throw new IOException("수신 큐가 가득 찼습니다.");
-                        _received.Enqueue(packet);
+                        _received.Enqueue((packet, Stopwatch.GetTimestamp()));
                     }
                 }
                 Close(null);
