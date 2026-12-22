@@ -42,7 +42,7 @@ IRequest[] requests =
 };
 foreach (var request in requests)
 {
-    byte[] frame = PacketCodec.Encode(request);
+    byte[] frame = PacketRegistry.Serialize(request);
     var parsed = ReadRequest(frame);
     Check(parsed.GetType().Name == request.GetType().Name && registry.Serialize(parsed).SequenceEqual(frame),
         request.GetType().Name);
@@ -55,7 +55,7 @@ var inbound = typeof(Server.IPacket).Assembly.GetTypes().Where(type =>
 foreach (var type in inbound)
 {
     var frame = registry.Serialize((Server.IPacket)Activator.CreateInstance(type));
-    Check(PacketCodec.Decode(frame).GetType().Name == type.Name, type.Name);
+    Check(PacketRegistry.Deserialize(frame).GetType().Name == type.Name, type.Name);
 }
 Console.WriteLine($"Server registry OK: {requests.Length} requests, {inbound.Length} responses/notifications");
 
@@ -92,7 +92,7 @@ await Exercise(async (session, stream) =>
     {
         byte[] header = new byte[5];
         await stream.ReadExactlyAsync(header, token);
-        byte[] frame = new byte[PacketCodec.ReadSize(header)];
+        byte[] frame = new byte[PacketHeader.ReadSize(header)];
         header.CopyTo(frame, 0);
         await stream.ReadExactlyAsync(frame.AsMemory(5), token);
         Check(ReadRequest(frame) is Requests.ChatRequest chat && chat.message == $"메시지{i}", "송신 FIFO");

@@ -71,7 +71,7 @@ namespace Eden.Network
         /// <summary>호출 시 직렬화해 큐에 넣습니다. 완료는 로컬 쓰기 완료를 의미합니다.</summary>
         public Task SendAsync(IRequest request)
         {
-            var write = new PendingWrite(PacketCodec.Encode(request));
+            var write = new PendingWrite(PacketRegistry.Serialize(request));
             lock (_gate)
             {
                 if (_closed)
@@ -126,14 +126,14 @@ namespace Eden.Network
 
         private async Task ReadLoopAsync()
         {
-            var frame = new byte[PacketCodec.MaxFrameSize];
+            var frame = new byte[PacketHeader.MaxFrameSize];
             try
             {
-                while (await ReadExactlyAsync(frame, 0, PacketCodec.HeaderSize).ConfigureAwait(false))
+                while (await ReadExactlyAsync(frame, 0, PacketHeader.Size).ConfigureAwait(false))
                 {
-                    int size = PacketCodec.ReadSize(frame);
-                    await ReadExactlyAsync(frame, PacketCodec.HeaderSize, size).ConfigureAwait(false);
-                    var packet = PacketCodec.Decode(frame.AsSpan(0, size));
+                    int size = PacketHeader.ReadSize(frame);
+                    await ReadExactlyAsync(frame, PacketHeader.Size, size).ConfigureAwait(false);
+                    var packet = PacketRegistry.Deserialize(frame.AsSpan(0, size));
                     lock (_gate)
                     {
                         if (_closed) return;
