@@ -1734,13 +1734,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b177edff3b1cd1b41b76e8075a130f22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHandView
-  CardPrefab: {fileID: 0}
-  _normalHeight: 0
-  _selectedHeight: 42
-  _minimumVisibleWidth: 28
+  _normalHeight: 250
+  _selectedHeight: 70
+  _minimumVisibleWidth: 6
   _maximumVisibleWidth: 110
-  _sideTiltDegrees: 0
-  _PlayerHandManager: {fileID: 0}
+  _sideTiltDegrees: 6
+  _sideDropPerCard: 32
+  _liftSpeed: 700
+  _maximumHandWidth: 1300
+  _layoutRoot: {fileID: 0}
   PlayerHand: []
 --- !u!1 &780333492
 GameObject:
