@@ -72,7 +72,7 @@ namespace Eden.Network
                 PacketReceived.Invoke(packet);
             }
 
-            if (_session == session && session.Completion.IsCompleted && !session.HasPendingPackets)
+            if (_session == session && session.Completion.IsCompleted && session.Received.IsEmpty)
             {
                 _session = null;
                 Disconnected?.Invoke(session.DisconnectError);
