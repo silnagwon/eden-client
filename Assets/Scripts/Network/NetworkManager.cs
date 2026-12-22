@@ -13,8 +13,11 @@ namespace Eden.Network
         [SerializeField] private string _host = "127.0.0.1";
         [SerializeField, Range(1, 65535)] private int _port = TcpSession.DefaultPort;
         [SerializeField, Min(1)] private int _packetsPerFrame = 64;
+        [SerializeField] private bool _enableHeartbeat;
+        private readonly MessageDispatcher _dispatcher = new(Debug.LogException);
         private CancellationTokenSource _connecting;
         private TcpSession _session;
+        private PacketQueue _received;
 
         public bool IsConnected => _session?.IsConnected == true;
         public event Action<IServerPacket> PacketReceived;
@@ -33,13 +36,14 @@ namespace Eden.Network
             _connecting = attempt;
             try
             {
-                var session = await TcpSession.ConnectAsync(host, port, attempt.Token);
+                var session = await TcpSession.ConnectAsync(host, port, attempt.Token, _enableHeartbeat);
                 if (attempt.IsCancellationRequested)
                 {
                     session.Dispose();
                     throw new OperationCanceledException(attempt.Token);
                 }
                 _session = session;
+                _received = session.Received;
             }
             finally
             {
@@ -53,11 +57,15 @@ namespace Eden.Network
             return _session.SendAsync(request);
         }
 
-        /// <summary>PacketReceived 대신 직접 폴링할 때 사용합니다.</summary>
+        public void Register<T>(Action<T> handler) where T : IServerPacket => _dispatcher.Register(handler);
+
+        public void Unregister<T>(Action<T> handler) where T : IServerPacket => _dispatcher.Unregister(handler);
+
+        /// <summary>이벤트와 타입별 핸들러를 구독하지 않고 직접 폴링할 때 사용합니다.</summary>
         public bool TryDequeue(out IServerPacket packet)
         {
             packet = null;
-            return _session != null && _session.TryDequeue(out packet);
+            return _received != null && _received.TryDequeue(out packet);
         }
 
         private void Update()
@@ -65,17 +73,32 @@ namespace Eden.Network
             var session = _session;
             if (session == null) return;
 
-            // 소비자가 없는 동안에는 큐를 보존합니다.
-            for (int i = 0; i < _packetsPerFrame && _session == session && PacketReceived != null; i++)
+            for (int i = 0; i < _packetsPerFrame && _session == session; i++)
             {
+                // 직접 폴링하는 소비자가 있으면 큐를 보존합니다. 원격 종료는 구독자가 없어도 완료합니다.
+                var listeners = PacketReceived;
+                if (!_dispatcher.HasHandlers && listeners == null) break;
                 if (!session.TryDequeue(out var packet)) break;
-                PacketReceived.Invoke(packet);
+                _dispatcher.Dispatch(packet);
+                Notify(listeners, packet);
             }
 
-            if (_session == session && session.Completion.IsCompleted && !session.HasPendingPackets)
+            if (_session == session && session.Completion.IsCompleted &&
+                (session.Received.IsEmpty || (!_dispatcher.HasHandlers && PacketReceived == null)))
             {
+                // 폴링 중인 마지막 패킷은 새 연결 또는 명시적 종료 전까지 읽을 수 있습니다.
                 _session = null;
-                Disconnected?.Invoke(session.DisconnectError);
+                Notify(Disconnected, session.DisconnectError);
+            }
+        }
+
+        private static void Notify<T>(Action<T> listeners, T value)
+        {
+            if (listeners == null) return;
+            foreach (Action<T> handler in listeners.GetInvocationList())
+            {
+                try { handler(value); }
+                catch (Exception error) { Debug.LogException(error); }
             }
         }
 
@@ -85,6 +108,7 @@ namespace Eden.Network
             _connecting = null;
             _session?.Dispose();
             _session = null;
+            _received = null;
         }
 
         private void OnDisable() => Disconnect();
