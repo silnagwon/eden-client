@@ -13,6 +13,8 @@ namespace Eden.Network
         [SerializeField] private string _host = "127.0.0.1";
         [SerializeField, Range(1, 65535)] private int _port = TcpSession.DefaultPort;
         [SerializeField, Min(1)] private int _packetsPerFrame = 64;
+        [SerializeField] private bool _enableHeartbeat;
+        private readonly MessageDispatcher _dispatcher = new(Debug.LogException);
         private CancellationTokenSource _connecting;
         private TcpSession _session;
 
@@ -33,7 +35,7 @@ namespace Eden.Network
             _connecting = attempt;
             try
             {
-                var session = await TcpSession.ConnectAsync(host, port, attempt.Token);
+                var session = await TcpSession.ConnectAsync(host, port, attempt.Token, _enableHeartbeat);
                 if (attempt.IsCancellationRequested)
                 {
                     session.Dispose();
@@ -53,7 +55,11 @@ namespace Eden.Network
             return _session.SendAsync(request);
         }
 
-        /// <summary>PacketReceived 대신 직접 폴링할 때 사용합니다.</summary>
+        public void Register<T>(Action<T> handler) where T : IServerPacket => _dispatcher.Register(handler);
+
+        public void Unregister<T>(Action<T> handler) where T : IServerPacket => _dispatcher.Unregister(handler);
+
+        /// <summary>이벤트와 타입별 핸들러를 구독하지 않고 직접 폴링할 때 사용합니다.</summary>
         public bool TryDequeue(out IServerPacket packet)
         {
             packet = null;
@@ -65,11 +71,14 @@ namespace Eden.Network
             var session = _session;
             if (session == null) return;
 
-            // 소비자가 없는 동안에는 큐를 보존합니다.
-            for (int i = 0; i < _packetsPerFrame && _session == session && PacketReceived != null; i++)
+            for (int i = 0; i < _packetsPerFrame && _session == session; i++)
             {
+                // 직접 폴링하는 소비자가 있으면 큐를 보존합니다.
+                var listeners = PacketReceived;
+                if (!_dispatcher.HasHandlers && listeners == null) break;
                 if (!session.TryDequeue(out var packet)) break;
-                PacketReceived.Invoke(packet);
+                _dispatcher.Dispatch(packet);
+                listeners?.Invoke(packet);
             }
 
             if (_session == session && session.Completion.IsCompleted && session.Received.IsEmpty)
