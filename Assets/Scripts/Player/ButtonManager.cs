@@ -4,7 +4,7 @@ public class ButtonManager : MonoBehaviour
 {
     public void Login()
     {
-        Debug.Log("아직 회전하고 있다고???");
+        Debug.Log("로그인");
     }
     
     public void CreatRoom()

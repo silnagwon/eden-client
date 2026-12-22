@@ -1,0 +1,150 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>플레이어 손패를 중앙 기준으로 겹쳐 배치합니다.</summary>
+public class PlayerHandView : MonoBehaviour
+{
+    [SerializeField, Min(0f)] private float _normalHeight = 250f;
+    [SerializeField, Min(0f)] private float _selectedHeight = 70f;
+    [SerializeField, Min(0f)] private float _minimumVisibleWidth = 6f;
+    [SerializeField, Min(0f)] private float _maximumVisibleWidth = 110f;
+    [SerializeField, Min(0f)] private float _sideTiltDegrees = 6f;
+    [SerializeField, Min(0f)] private float _sideDropPerCard = 32f;
+    [SerializeField, Min(1f)] private float _liftSpeed = 700f;
+    [SerializeField, Min(0f)] private float _maximumHandWidth = 1300f;
+    [SerializeField] private RectTransform _layoutRoot;
+
+    public List<Card> PlayerHand = new();
+    private readonly List<RectTransform> _layoutCards = new();
+    private RectTransform _selectedCard;
+
+    private void Update() => AnimateSelectedCard();
+
+    //PlayerHandInfoInput()이걸로 리스트 되면 실행됨
+    public void PlayerHandInfoInput(List<Card> playerhand)
+    {
+        PlayerHand = playerhand != null ? new List<Card>(playerhand) : new List<Card>();
+        _selectedCard = null;
+        CardShow();
+    }
+
+    public void CardShow()
+    {
+        if (PlayerHand == null)
+            return;
+
+        ResolveLayoutRoot();
+        _layoutCards.Clear();
+        foreach (Card card in PlayerHand)
+        {
+            if (card != null && card.transform is RectTransform rect)
+                _layoutCards.Add(rect);
+        }
+
+        ArrangeCards();
+    }
+
+    private void ArrangeCards()
+    {
+        int count = _layoutCards.Count;
+        if (count == 0)
+            return;
+
+        float cardWidth = GetCardWidth();
+        float visibleWidth = count <= 1
+            ? cardWidth
+            : Mathf.Clamp(_minimumVisibleWidth + Mathf.Max(0, count - 3) *
+                ((_maximumVisibleWidth - _minimumVisibleWidth) / 4f),
+                _minimumVisibleWidth, _maximumVisibleWidth);
+        visibleWidth = Mathf.Min(visibleWidth, cardWidth);
+        float step = count <= 1 ? 0f : cardWidth - visibleWidth;
+        if (count > 1 && _maximumHandWidth > cardWidth)
+            step = Mathf.Min(step, (_maximumHandWidth - cardWidth) / (count - 1));
+
+        // 인덱스가 홀수일 때 중앙에 카드가 놓이고, 짝수일 때 중앙선을 기준으로 대칭됩니다.
+        float center = (count - 1) * 0.5f;
+        for (int i = 0; i < count; i++)
+        {
+            RectTransform rect = _layoutCards[i];
+            if (rect == null)
+                continue;
+
+            rect.SetParent(LayoutParent, false);
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            float x = (i - center) * step;
+            float angle = count <= 1 ? 0f : (i - center) * _sideTiltDegrees;
+            float y = _normalHeight - Mathf.Abs(i - center) * _sideDropPerCard;
+            rect.anchoredPosition = new Vector2(x, y);
+            rect.localRotation = Quaternion.Euler(0f, 0f, -angle);
+
+            HandCardClick click = rect.GetComponent<HandCardClick>();
+            if (click == null)
+                click = rect.gameObject.AddComponent<HandCardClick>();
+            click.Bind(this, rect);
+
+            // 뒤에 있는 카드를 나중에 그려 앞 카드의 오른쪽 가장자리를 덮습니다.
+            rect.SetSiblingIndex(i);
+        }
+    }
+
+    internal void SelectCard(RectTransform selected)
+    {
+        if (selected == null)
+            return;
+
+        // 같은 카드를 다시 누르면 선택을 해제하고 기본 겹침 순서를 복원합니다.
+        if (_selectedCard == selected)
+        {
+            _selectedCard = null;
+            ArrangeCards();
+            return;
+        }
+
+        _selectedCard = selected;
+        ArrangeCards();
+        selected.SetAsLastSibling();
+    }
+
+    private void AnimateSelectedCard()
+    {
+        float center = (_layoutCards.Count - 1) * 0.5f;
+        for (int i = 0; i < _layoutCards.Count; i++)
+        {
+            RectTransform rect = _layoutCards[i];
+            if (rect == null)
+                continue;
+
+            float baseY = _normalHeight - Mathf.Abs(i - center) * _sideDropPerCard;
+            float targetY = rect == _selectedCard ? baseY + _selectedHeight : baseY;
+            Vector2 position = rect.anchoredPosition;
+            position.y = Mathf.MoveTowards(position.y, targetY, _liftSpeed * Time.deltaTime);
+            rect.anchoredPosition = position;
+        }
+    }
+
+    private float GetCardWidth()
+    {
+        foreach (RectTransform rect in _layoutCards)
+        {
+            if (rect == null)
+                continue;
+
+            float width = rect.rect.width;
+            if (width > 0f)
+                return width;
+        }
+
+        return 160f;
+    }
+
+    private Transform LayoutParent => _layoutRoot != null ? _layoutRoot : transform;
+
+    private void ResolveLayoutRoot()
+    {
+        if (_layoutRoot != null)
+            return;
+
+        _layoutRoot = transform as RectTransform;
+    }
+}
