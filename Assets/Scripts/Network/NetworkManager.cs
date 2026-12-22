@@ -17,6 +17,7 @@ namespace Eden.Network
         private readonly MessageDispatcher _dispatcher = new(Debug.LogException);
         private CancellationTokenSource _connecting;
         private TcpSession _session;
+        private PacketQueue _received;
 
         public bool IsConnected => _session?.IsConnected == true;
         public event Action<IServerPacket> PacketReceived;
@@ -42,6 +43,7 @@ namespace Eden.Network
                     throw new OperationCanceledException(attempt.Token);
                 }
                 _session = session;
+                _received = session.Received;
             }
             finally
             {
@@ -63,7 +65,7 @@ namespace Eden.Network
         public bool TryDequeue(out IServerPacket packet)
         {
             packet = null;
-            return _session != null && _session.TryDequeue(out packet);
+            return _received != null && _received.TryDequeue(out packet);
         }
 
         private void Update()
@@ -73,18 +75,30 @@ namespace Eden.Network
 
             for (int i = 0; i < _packetsPerFrame && _session == session; i++)
             {
-                // 직접 폴링하는 소비자가 있으면 큐를 보존합니다.
+                // 직접 폴링하는 소비자가 있으면 큐를 보존합니다. 원격 종료는 구독자가 없어도 완료합니다.
                 var listeners = PacketReceived;
                 if (!_dispatcher.HasHandlers && listeners == null) break;
                 if (!session.TryDequeue(out var packet)) break;
                 _dispatcher.Dispatch(packet);
-                listeners?.Invoke(packet);
+                Notify(listeners, packet);
             }
 
-            if (_session == session && session.Completion.IsCompleted && session.Received.IsEmpty)
+            if (_session == session && session.Completion.IsCompleted &&
+                (session.Received.IsEmpty || (!_dispatcher.HasHandlers && PacketReceived == null)))
             {
+                // 폴링 중인 마지막 패킷은 새 연결 또는 명시적 종료 전까지 읽을 수 있습니다.
                 _session = null;
-                Disconnected?.Invoke(session.DisconnectError);
+                Notify(Disconnected, session.DisconnectError);
+            }
+        }
+
+        private static void Notify<T>(Action<T> listeners, T value)
+        {
+            if (listeners == null) return;
+            foreach (Action<T> handler in listeners.GetInvocationList())
+            {
+                try { handler(value); }
+                catch (Exception error) { Debug.LogException(error); }
             }
         }
 
@@ -94,6 +108,7 @@ namespace Eden.Network
             _connecting = null;
             _session?.Dispose();
             _session = null;
+            _received = null;
         }
 
         private void OnDisable() => Disconnect();
