@@ -7,22 +7,8 @@
     <list default="true" id="582e82d5-0ca1-46e4-bb96-cdac5e0815a9" name="변경" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/.idea.Project-JS/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.Project-JS/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Assets/Scenes/GameScene.unity" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scenes/GameScene.unity" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scenes/PlayerScene.unity" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scenes/PlayerScene.unity" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/ButtonManager.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Player/ButtonManager.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/CardData.cs" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/CardData.cs.meta" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/HPScripts.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Player/HPScripts.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerInfo.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerInfo.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerJobScripts.cs" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerJobScripts.cs.meta" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Quest/Quest.cs" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Quest/Quest.cs.meta" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Sprites/0584595C-AD46-4416-A195-28F0DF3C72E9.png.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Sprites/0584595C-AD46-4416-A195-28F0DF3C72E9.png.meta" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Sprites/07B2F169-A957-4D45-A3D8-EB4710566A6A.png.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Sprites/07B2F169-A957-4D45-A3D8-EB4710566A6A.png.meta" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Sprites/11E65AF2-46E2-420E-8D2D-82F740742332.png.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Sprites/11E65AF2-46E2-420E-8D2D-82F740742332.png.meta" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Sprites/5C8F2CFF-8B1A-4032-9269-D726AC7230FD.png.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Sprites/5C8F2CFF-8B1A-4032-9269-D726AC7230FD.png.meta" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/Sprites/A5941674-E8AE-461E-8B2F-360989540158.png.meta" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Sprites/A5941674-E8AE-461E-8B2F-360989540158.png.meta" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Assets/TextMesh Pro/Fonts/Mulmaru SDF.asset" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/TextMesh Pro/Fonts/Mulmaru SDF.asset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Card/Test/CardTestSpawner.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Card/Test/CardTestSpawner.cs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerHandView.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Assets/Scripts/Player/PlayerHandView.cs" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -173,7 +159,7 @@
       <workItem from="1796705621520" duration="79000" />
       <workItem from="1796705814483" duration="1244000" />
       <workItem from="1797851681167" duration="667000" />
-      <workItem from="1797922243506" duration="5781000" />
+      <workItem from="1797922243506" duration="8326000" />
     </task>
     <servers />
   </component>
