@@ -11,7 +11,8 @@ namespace Eden.Room
     /// <summary>방에 들어가 있는 동안 보이는 대기 화면입니다.</summary>
     public sealed class RoomScreen : MonoBehaviour
     {
-        [SerializeField] private RoomClient _client;
+        private static RoomClient Client => RoomClient.Instance;
+
         [SerializeField] private GameObject _content;
         [SerializeField] private CanvasGroup _controls;
         [SerializeField] private CustomizePopup _customize;
@@ -44,7 +45,7 @@ namespace Eden.Room
 
         private void Awake()
         {
-            _exitButton.onClick.AddListener(() => Run(_client.ExitRoomAsync));
+            _exitButton.onClick.AddListener(() => Run(Client.ExitRoomAsync));
             _customizeButton.onClick.AddListener(_customize.Open);
             _mainButton.onClick.AddListener(OnMainButton);
             _noticeButton.onClick.AddListener(() => _notice.SetActive(false));
@@ -55,15 +56,17 @@ namespace Eden.Room
 
         private void OnEnable()
         {
-            _client.RoomChanged += Show;
-            _client.RoomLeft += Hide;
-            if (_client.CurrentRoom != null) Show(_client.CurrentRoom);
+            Client.RoomChanged += Show;
+            Client.RoomLeft += Hide;
+            if (Client.CurrentRoom != null) Show(Client.CurrentRoom);
+            else Hide(Client.PendingNotice);
         }
 
         private void OnDisable()
         {
-            _client.RoomChanged -= Show;
-            _client.RoomLeft -= Hide;
+            if (Client == null) return;
+            Client.RoomChanged -= Show;
+            Client.RoomLeft -= Hide;
         }
 
         private void Show(RoomStateNotification room)
@@ -100,29 +103,30 @@ namespace Eden.Room
                 }
 
                 var member = room.members[i];
-                bool isLocal = member.playerId == _client.LocalPlayerId;
-                bool canKick = _client.IsOwner && !isLocal && !room.isPlaying;
+                bool isLocal = member.playerId == Client.LocalPlayerId;
+                bool canKick = Client.IsOwner && !isLocal && !room.isPlaying;
                 _slots[i].Show(member, member.playerId == room.ownerId, isLocal,
-                    canKick ? () => Run(() => _client.KickAsync(member.playerId)) : null);
+                    canKick ? () => Run(() => Client.KickAsync(member.playerId)) : null);
             }
         }
 
         private void ShowButtons(RoomStateNotification room)
         {
-            if (_client.IsOwner) _mainLabel.text = "게임 시작";
+            if (Client.IsOwner) _mainLabel.text = "게임 시작";
             else _mainLabel.text = IsReady(room) ? "준비 취소" : "준비";
             _mainButton.interactable = !room.isPlaying;
             _customizeButton.interactable = !room.isPlaying;
         }
 
         private bool IsReady(RoomStateNotification room) =>
-            Array.Exists(room.members, member => member.playerId == _client.LocalPlayerId && member.isReady);
+            Array.Exists(room.members, member => member.playerId == Client.LocalPlayerId && member.isReady);
 
         private void Hide(string reason)
         {
             _room = null;
             _customize.Close();
             _content.SetActive(false);
+            Client.PendingNotice = null;
             if (reason == null) return;
             _noticeText.text = reason;
             _notice.SetActive(true);
@@ -130,8 +134,8 @@ namespace Eden.Room
 
         private void OnMainButton()
         {
-            if (_client.IsOwner) Run(_client.StartGameAsync);
-            else Run(() => _client.SetReadyAsync(!IsReady(_room)));
+            if (Client.IsOwner) Run(Client.StartGameAsync);
+            else Run(() => Client.SetReadyAsync(!IsReady(_room)));
         }
 
         private async void Run(Func<Task<Result>> request)

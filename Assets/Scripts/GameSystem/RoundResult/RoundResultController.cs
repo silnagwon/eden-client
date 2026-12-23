@@ -6,7 +6,7 @@ namespace Eden.Game
 
     [DefaultExecutionOrder(-800)] // GameFlowController 초기화 이후, NetworkManager.Update 이전에 연결
     [DisallowMultipleComponent, RequireComponent(typeof(Canvas), typeof(RoundResultView))]
-    public sealed class RoundResultController : MonoBehaviour
+    public sealed class RoundResultController : MonoBehaviour, IRoundResultView
     {
         [SerializeField] private RoundResultView _view;
 
@@ -67,6 +67,23 @@ namespace Eden.Game
             _lastProcessedRound = null;
         }
 
+        // 정산 시작은 GameHud의 ResultHost만 전달합니다. 다음 패킷 전에 명단과 점수를 고정합니다.
+        public void Show(RoundResult result, GameState state)
+        {
+            if (!isActiveAndEnabled || result.Round != state.Round ||
+                (_lastProcessedRound.HasValue && result.Round <= _lastProcessedRound.Value)) return;
+
+            if (state.LastRoundResult?.Round != result.Round ||
+                !RoundResultSnapshot.TryCreate(state, MinimumBarScore, out var snapshot))
+            {
+                CancelPresentation();
+                return;
+            }
+
+            _lastProcessedRound = result.Round;
+            _pending = snapshot;
+        }
+
         private void OnStateChanged(GameChange changes, GameState state)
         {
             // 다른 구독자가 같은 이벤트를 처리하던 중 씬이나 Canvas를 닫을 수 있습니다.
@@ -81,33 +98,10 @@ namespace Eden.Game
                 return;
             }
 
-            // 이 이벤트의 명단과 점수를 즉시 고정합니다. 다음 패킷이 같은 프레임에 도착할 수 있습니다.
-            if ((changes & GameChange.RoundResult) != 0 &&
-                (!_lastProcessedRound.HasValue || state.Round > _lastProcessedRound.Value))
-            {
-                // 새 정산을 표시할 수 없을 때 이전 라운드가 대신 표시되면 안 됩니다.
-                if (state.LastRoundResult?.Round != state.Round ||
-                    !RoundResultSnapshot.TryCreate(state, MinimumBarScore, out var snapshot))
-                {
-                    CancelPresentation();
-                    return;
-                }
-
-                _lastProcessedRound = snapshot.Round; // 입력 우선으로 생략한 정산도 처리된 것으로 봅니다.
-                _pending = snapshot;
-            }
-
             if (_pending == null && _snapshot == null) return;
-            if ((changes & GameChange.GameEnded) != 0)
-            {
-                // 정상 종료는 같은 라운드의 정산만 계속합니다. 종료 점수로 새 연출을 만들지 않습니다.
-                if (state.FinalResult == null || state.FinalResult.IsInterrupted ||
-                    (_pending ?? _snapshot).Round != state.FinalResult.Round)
-                    CancelPresentation();
-                return;
-            }
-
-            if (RequiresImmediateInput(state)) CancelPresentation();
+            // 최종 결과와 방 복귀 버튼은 ResultHost가 표시합니다.
+            if ((changes & GameChange.GameEnded) != 0 || RequiresImmediateInput(state))
+                CancelPresentation();
         }
 
         private static bool RequiresImmediateInput(GameState state)

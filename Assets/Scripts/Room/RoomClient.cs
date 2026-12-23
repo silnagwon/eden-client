@@ -9,9 +9,13 @@ using UnityEngine;
 namespace Eden.Room
 {
     /// <summary>방 목록, 생성, 참가 요청을 보내고 응답을 기다립니다. 요청은 한 번에 하나씩 처리합니다.</summary>
+    [DefaultExecutionOrder(-900)]
     [DisallowMultipleComponent]
     public sealed class RoomClient : MonoBehaviour
     {
+        /// <summary>씬이 바뀌어도 유지되는 서버 연결의 방 기능입니다.</summary>
+        public static RoomClient Instance { get; private set; }
+
         [SerializeField] private NetworkManager _network;
         [SerializeField, Min(1f)] private float _responseTimeout = 10f;
 
@@ -35,8 +39,22 @@ namespace Eden.Room
 
         public event Action<ChatNotification> ChatReceived;
 
+        /// <summary>방 화면이 없는 동안 방에서 나온 이유입니다. 안내한 뒤 비웁니다.</summary>
+        public string PendingNotice { get; set; }
+
+        private void Awake()
+        {
+            if (Instance == null) Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
         private void OnEnable()
         {
+            if (Instance != this) return; // 방 화면에 다시 들어와 곧 제거될 중복 루트
             _network.Register<RoomStateNotification>(OnRoomState);
             _network.Register<KickedNotification>(OnKicked);
             _network.Register<RoomRemovedNotification>(OnRoomRemoved);
@@ -46,6 +64,7 @@ namespace Eden.Room
 
         private void OnDisable()
         {
+            if (Instance != this) return;
             _network.Unregister<RoomStateNotification>(OnRoomState);
             _network.Unregister<KickedNotification>(OnKicked);
             _network.Unregister<RoomRemovedNotification>(OnRoomRemoved);
@@ -221,6 +240,7 @@ namespace Eden.Room
         {
             if (CurrentRoom == null) return;
             CurrentRoom = null;
+            PendingNotice = reason;
             RoomLeft?.Invoke(reason);
         }
 

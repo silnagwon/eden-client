@@ -26,8 +26,12 @@ namespace Eden.Game
 
         void IGamePacketReceiver.Receive(MorningCardUsedNotification packet)
         {
+            // 보급은 대상이 없어 번호가 0으로 온다.
             if (State.Phase != GamePhase.Morning || State.TurnPlayerId != packet.playerId || State.MorningAttack.HasValue ||
-                !State.PlayerIds.Contains(packet.targetPlayerId)) return;
+                (packet.cardId != CardId.DistributionCard && !State.PlayerIds.Contains(packet.targetPlayerId))) return;
+
+            CardUsed?.Invoke(packet.playerId, packet.cardId,
+                packet.cardId == CardId.DistributionCard ? null : packet.targetPlayerId);
 
             if (packet.cardId == CardId.AttackCard)
             {

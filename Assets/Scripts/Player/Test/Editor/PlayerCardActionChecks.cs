@@ -65,9 +65,10 @@ public static class PlayerCardActionChecks
             Require(hand.TryGetCard(1003, out var supply) && supply.GetComponent<Image>().raycastTarget, "손패 입력");
             var click = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
             ExecuteEvents.Execute(supply.gameObject, click, ExecuteEvents.pointerClickHandler);
-            ExecuteEvents.Execute(supply.gameObject, click, ExecuteEvents.pointerClickHandler);
             Require(action.Selections.Count == 1 && action.Selections[0].CardInstanceId == 1003 &&
                 await Select(1003) == null && action.IsWindowOpen, "보급 중복 선택 방지");
+            ExecuteEvents.Execute(supply.gameObject, click, ExecuteEvents.pointerClickHandler);
+            Require(action.Selections.Count == 0 && action.IsWindowOpen, "다시 눌러 선택 해제");
 
             uint[] targets = { 202 };
             void Open() => action.OpenWindow(PlayerCardAction.SelectionMode.Morning,
