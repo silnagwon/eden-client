@@ -434,7 +434,7 @@ public static class FlowPlayChecks
             var attack = hand.PlayerHands[1];
             var attackUI = UnityEngine.Object.FindFirstObjectByType<AttackSelectionUI>();
             var targeting = action.TrySelectCardAsync(73);
-            attackUI.GetComponentsInChildren<Button>().Single(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            attackUI.GetComponentsInChildren<Button>().Single(button => button.name is "PlayerButton(Clone)" or "TargetMarker(Clone)").onClick.Invoke();
             Check((await targeting)?.TargetPlayerId == 2 && await action.TrySelectCardAsync(73) == null &&
                 flow.TryPrepareMorningCardUse(out var attackUse) &&
                 attackUse.cardDatas.Single() is { cardInstanceId: 73, targetPlayerId: 2 } &&
@@ -443,7 +443,7 @@ public static class FlowPlayChecks
             var healUI = UnityEngine.Object.FindFirstObjectByType<HealSelectionUI>();
             Check(await action.TrySelectCardAsync(71) != null, "morning supply staged");
             var healing = action.TrySelectCardAsync(75);
-            healUI.GetComponentsInChildren<UnityEngine.UI.Button>().First(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            healUI.GetComponentsInChildren<UnityEngine.UI.Button>().Last(button => button.name is "PlayerButton(Clone)" or "TargetMarker(Clone)").onClick.Invoke();
             Check((await healing)?.TargetPlayerId == 0 && flow.TryPrepareMorningCardUse(out var morningUse) &&
                 action.Selections[0].TargetPlayerId == null && morningUse.cardDatas.Length == 2 &&
                 morningUse.cardDatas[0] is { cardInstanceId: 71, targetPlayerId: 0 } &&
@@ -537,9 +537,10 @@ public static class FlowPlayChecks
             Check(doctor.PayerHp == 3 && action.IsWindowOpen && flow.State.GuardResponseDeadline == guardDeadline &&
                 flow.RemainingSeconds == pausedTurn && (await flow.TrySendMorningGuardAsync(true, 71)).Status == CardSendStatus.InvalidRequest,
                 "attack announcement pauses the turn, repeated guide retains deadline, unowned defense is rejected");
-            var declining = action.TrySelectCardAsync(70);
+            await Wait(() => action.IsSelecting); // 공격받으면 HUD가 방어 선택을 연다.
             DefenseButton("Cancel").onClick.Invoke();
-            Check((await declining)?.UseDefense == false && (await flow.TrySendMorningGuardAsync(false, null)).Status == CardSendStatus.InvalidRequest,
+            await Wait(() => !action.IsSelecting);
+            Check(flow.State.IsRequestPending && (await flow.TrySendMorningGuardAsync(false, null)).Status == CardSendStatus.InvalidRequest,
                 "defense panel decline sends once");
             await ExpectFrame(Frame(1102, new GuardAttackMorningRequest { useDefense = false }), "guard decline");
             await Send(MorningAttack(2, 0, false, 2), MorningAttack(2, 0, false, 1));
@@ -622,7 +623,7 @@ public static class FlowPlayChecks
             var lootUI = UnityEngine.Object.FindFirstObjectByType<LootSelectionUI>();
             Check(await action.TrySelectCardAsync(71) != null, "morning supply selected for wire send");
             var looting = action.TrySelectCardAsync(76);
-            lootUI.GetComponentsInChildren<UnityEngine.UI.Button>().Single(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            lootUI.GetComponentsInChildren<UnityEngine.UI.Button>().Single(button => button.name is "PlayerButton(Clone)" or "TargetMarker(Clone)").onClick.Invoke();
             Check((await looting)?.TargetPlayerId == 2 && (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.Sent &&
                 (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.InvalidRequest && hand.PlayerHands.Count == 3,
                 "morning batch sends once and keeps the hand until the server updates it");
@@ -641,9 +642,10 @@ public static class FlowPlayChecks
             Check(!flow.State.IsEndingTurn && !flow.State.IsRequestPending && flow.State.TurnPlayerId==2 &&
                 flow.State.TimeLimitSeconds==6 && !action.IsWindowOpen, "next turn releases pending end request");
             await Send(MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
-            var defending = action.TrySelectCardAsync(77);
+            await Wait(() => action.IsSelecting);
             DefenseButton("Confirm").onClick.Invoke();
-            Check((await defending)?.UseDefense == true && hand.TryGetCard(77, out _) && flow.State.IsRequestPending,
+            await Wait(() => !action.IsSelecting);
+            Check(hand.TryGetCard(77, out _) && flow.State.IsRequestPending,
                 "guard acceptance sends the owned defense instance and waits for hand update");
             await ExpectFrame(Frame(1102, new GuardAttackMorningRequest { useDefense = true, cardInstanceId = 77 }), "guard acceptance");
             await Send(SupplyHand(71), MorningAttack(2, 0, true, 4));
@@ -651,9 +653,9 @@ public static class FlowPlayChecks
                 !flow.State.IsRequestPending && !action.IsWindowOpen, "server snapshot consumes defense and result records the block");
             await Send(Night(9), Morning(9,2), Turn(2), HandSnapshot((78, CardId.DefenseCard)),
                 MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
-            var expiring = action.TrySelectCardAsync(78);
-            await Wait(() => expiring.IsCompleted);
-            Check(expiring.IsCanceled && !action.IsWindowOpen && flow.State.GuardSecondsLeft == 0 && doctor.PayerHp == 4 &&
+            await Wait(() => action.IsSelecting);
+            await Wait(() => !action.IsSelecting);
+            Check(!action.IsWindowOpen && flow.State.GuardSecondsLeft == 0 && doctor.PayerHp == 4 &&
                 peer.Available == 0, "guard expiry closes selection and waits for the server's attack result");
             await Send(MorningAttack(2, 0, false, 3));
             Check(doctor.PayerHp == 3 && hand.TryGetCard(78, out _), "timeout result updates HP without consuming defense");

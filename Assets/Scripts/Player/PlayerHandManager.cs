@@ -216,7 +216,10 @@ public class PlayerHandManager : MonoBehaviour
         card.CancelSelection();
         GameObject instance = card.gameObject;
         instance.SetActive(false);
-        instance.transform.SetParent(null, false);
+        // 씬이 내려가거나 부모가 꺼지는 중에는 떼어낼 수 없다. 이때는 부모와 함께 정리된다.
+        Transform parent = instance.transform.parent;
+        if (parent != null && parent.gameObject.activeInHierarchy && parent.gameObject.scene.isLoaded)
+            instance.transform.SetParent(null, false);
         DestroyObject(instance);
     }
 
