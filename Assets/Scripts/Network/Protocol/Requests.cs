@@ -32,8 +32,9 @@ namespace Eden.Network.Protocol
     [MemoryPackable]
     public sealed partial class CustomizeCharacterRoomRequest : IRequest
     {
-        public uint colorId;
-        public uint faceId;
+        public uint colorId; // 목도리 색 1~12
+        public uint faceId; // 1~12
+        public uint hatId; // 1~12, 0은 모자 없음
     }
 
     [MemoryPackable]
@@ -120,7 +121,7 @@ namespace Eden.Network.Protocol
     public sealed partial class CardUseData
     {
         public uint cardInstanceId;
-        public uint targetPlayerId; // 대상 없는 카드의 전송값은 0입니다.
+        public uint targetPlayerId; // 대상이 없는 카드(방어, 보급)는 0
     }
 
     [MemoryPackable]

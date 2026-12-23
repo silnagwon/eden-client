@@ -40,6 +40,8 @@ namespace Eden.Network.Protocol
         Kick = 2010,
         Heartbeat = 2011,
 
+        SynchronizeState = 2101,
+
         RoomState = 3001,
         Kicked = 3002,
         RoomRemoved = 3003,

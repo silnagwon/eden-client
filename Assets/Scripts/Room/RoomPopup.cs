@@ -69,7 +69,7 @@ namespace Eden.Room
             _status.color = color;
         }
 
-        protected static string Describe(Result result) => result switch
+        internal static string Describe(Result result) => result switch
         {
             Result.InvalidNickname => "사용할 수 없는 닉네임입니다.",
             Result.NicknameRequired => "닉네임을 먼저 설정해 주세요.",
@@ -81,6 +81,11 @@ namespace Eden.Room
             Result.WrongPassword => "비밀번호가 틀렸습니다.",
             Result.RoomFull => "방이 가득 찼습니다.",
             Result.GameInProgress => "이미 게임이 진행 중입니다.",
+            Result.NotInRoom => "방에 들어가 있지 않습니다.",
+            Result.NotOwner => "방장만 할 수 있습니다.",
+            Result.NotEnoughPlayers => "인원이 부족합니다. 6명부터 시작할 수 있습니다.",
+            Result.NotAllReady => "모두 준비해야 시작할 수 있습니다.",
+            Result.TargetNotFound => "이미 나간 플레이어입니다.",
             _ => $"요청에 실패했습니다. ({result})",
         };
     }

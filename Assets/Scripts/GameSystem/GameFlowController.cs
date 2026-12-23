@@ -374,7 +374,7 @@ namespace Eden.Game
             next.RoomName = p.roomName;
             next.RoomOwnerId = p.ownerId;
             next.Members = Array.AsReadOnly(p.members.Select(m =>
-                (m.playerId, m.nickname, m.colorId, m.faceId, m.isReady)).ToArray());
+                (m.playerId, m.nickname, m.colorId, m.faceId, m.hatId, m.isReady)).ToArray());
             if (next.Phase == GamePhase.Waiting)
                 next.PlayerIds = Array.AsReadOnly(p.members.Select(m => m.playerId).ToArray());
             var changes = GameChange.Participants;

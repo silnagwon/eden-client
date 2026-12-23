@@ -49,6 +49,7 @@ namespace Eden.Network
             RegisterServerPacket<ReadyResponse>(ResponseIds.Ready, OutGame);
             RegisterServerPacket<KickResponse>(ResponseIds.Kick, OutGame);
             RegisterServerPacket<HeartbeatResponse>(ResponseIds.Heartbeat, OutGame);
+            RegisterServerPacket<SynchronizeStateResponse>(ResponseIds.SynchronizeState, InGame);
             RegisterServerPacket<RoomStateNotification>(ResponseIds.RoomState, OutGame);
             RegisterServerPacket<KickedNotification>(ResponseIds.Kicked, OutGame);
             RegisterServerPacket<RoomRemovedNotification>(ResponseIds.RoomRemoved, OutGame);
