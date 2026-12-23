@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using Eden.Network;
 using Eden.Network.Protocol;
 using Server = EdenBackend.Core.Sockets;
@@ -35,7 +36,8 @@ IRequest[] requests =
     new ReadyRequest { isReady = true }, new KickRequest { targetPlayerId = 42 },
     new UseCardMorningRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue, targetPlayerId = 0 } } },
     new GuardAttackMorningRequest { useDefense = true, cardInstanceId = 0 },
-    new EndTurnRequest(), new UseCardNightRequest { cardDatas = new[] { new CardUseData() } },
+    new EndTurnRequest(), new UseCardNightRequest { cardDatas = new[]
+        { new CardUseData { cardInstanceId = 3, targetPlayerId = 7 }, new CardUseData { cardInstanceId = 4 } } },
     new UseNoCardNightRequest(), new DiscardCardRequest { cardInstanceIds = new uint[] { 0, 1 } },
     new UsePoliceActiveRequest { targetPlayerId = 42, discardCardInstanceId = 2 },
     new ChatRequest { message = "안녕!" }, new SynchronizeStateRequest { lastStateVersion = 3 }
@@ -63,16 +65,58 @@ foreach (var request in requests)
         request.GetType().Name);
 }
 
+// 서버의 일부 알림은 Request 네임스페이스에 있으므로 이름으로 구분한다.
 var inbound = typeof(Server.IPacket).Assembly.GetTypes().Where(type =>
     typeof(Server.IPacket).IsAssignableFrom(type) && type.IsClass &&
-    (type.Namespace == typeof(Responses.ReadyResponse).Namespace ||
-     type.Namespace == typeof(Notifications.ChatNotification).Namespace)).ToArray();
+    (type.Name.EndsWith("Response") || type.Name.EndsWith("Notification"))).ToArray();
 Check(inbound.Length == Enum.GetValues<ResponseIds>().Length, "수신 DTO 누락");
 foreach (var type in inbound)
 {
     var frame = registry.Serialize((Server.IPacket)Activator.CreateInstance(type));
     Check(PacketRegistry.Deserialize(frame).GetType().Name == type.Name, type.Name);
 }
+
+// 필드 이름과 값까지 비교해 순서나 자료형이 어긋난 DTO를 찾는다.
+var json = new JsonSerializerOptions { IncludeFields = true };
+string Json(object value) => JsonSerializer.Serialize(value, value.GetType(), json);
+var hps = new[] { new Notifications.PlayerHp { playerId = 1, hp = 5 }, new Notifications.PlayerHp { playerId = 2, hp = 0 } };
+Server.IPacket[] samples =
+{
+    new Responses.SynchronizeStateResponse { result = EdenBackend.Core.Dto.Result.InvalidState, game = null },
+    new Responses.SynchronizeStateResponse
+    {
+        result = EdenBackend.Core.Dto.Result.Ok,
+        game = new Responses.GameState
+        {
+            round = 1, cycle = 2, phase = Responses.GamePhase.Morning, secondsLeft = 30, turnPlayerId = 4,
+            turnOrder = new uint[] { 4, 5 },
+            pendingAttack = new Responses.PendingAttackState { attackerId = 4, targetPlayerId = 5, secondsLeft = 6 },
+            hps = hps, scores = new[] { new Notifications.PlayerScore { playerId = 7, score = 8 } },
+            me = new Responses.MyState
+            {
+                job = EdenBackend.InGame.PlayerJob.POLICE, mafiaPlayerIds = new uint[] { 9 },
+                cards = new[] { new Notifications.HandCard { cardInstanceId = 10, cardId = EdenBackend.Card.CardId.HealCard } },
+                discardCount = 11, nightSubmitted = true, questType = EdenBackend.Core.Dto.QuestType.TargetFaint,
+                questTargetPlayerId = 12, questCompleted = false
+            }
+        }
+    },
+    new Notifications.MorningCardUsedNotification
+        { playerId = 1, cardId = EdenBackend.Card.CardId.AttackCard, targetPlayerId = 2, targetHp = 3 },
+    new Notifications.MorningAttackResultNotification { attackerId = 1, targetPlayerId = 2, blocked = true, targetHp = 3 },
+    new Notifications.NightResultNotification
+    {
+        round = 1, cycle = 2, faintedPlayerIds = new uint[] { 3 }, hps = hps,
+        effects = new[] { new Notifications.NightEffect
+            { type = Notifications.NightEffectType.Looted, targetPlayerId = 4, amount = 5 } }
+    },
+    new Notifications.PoliceResultNotification { targetPlayerId = 1, isMafia = true },
+    new Notifications.RoundStartedNotification { round = 1, hps = hps }
+};
+foreach (var sample in samples)
+    Check(Json(PacketRegistry.Deserialize(registry.Serialize(sample))) == Json(sample), $"{sample.GetType().Name} 필드 값");
+foreach (var request in requests)
+    Check(Json(ReadRequest(PacketRegistry.Serialize(request))) == Json(request), $"{request.GetType().Name} 필드 값");
 Console.WriteLine($"Server registry OK: {requests.Length} requests, {inbound.Length} responses/notifications");
 
 // 기본값만으로는 잡히지 않는 열거형 값, 점수와 ID의 필드 순서도 서버 원본으로 확인한다.

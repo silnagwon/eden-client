@@ -60,6 +60,21 @@ namespace Eden.Network.Protocol
         Citizen = 2,
     }
 
+    public enum SyncGamePhase : byte // 서버의 GamePhase. Eden.Game.GamePhase와 구분합니다.
+    {
+        None = 0,
+        Morning = 1,
+        Night = 2,
+    }
+
+    public enum NightEffectType : byte
+    {
+        Attacked = 0,
+        AttackBlocked = 1,
+        Healed = 2,
+        Looted = 3,
+    }
+
     public enum CardId : short
     {
         AttackCard = 100,
