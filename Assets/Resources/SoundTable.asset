@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 66fa0d23aafeb4e4f97d111a39fe9813, type: 3}
+  m_Name: SoundTable
+  m_EditorClassIdentifier: Assembly-CSharp::Eden.Audio.SoundTable
+  _lobby: {fileID: 8300000, guid: 674d83eb226b1e248a6841567cdeb673, type: 3}
+  _morning: {fileID: 8300000, guid: 15e213e54a756bd4b8d2900b893c7b66, type: 3}
+  _night: {fileID: 8300000, guid: 5a51fc718eeb3c34ca89f9900030c7aa, type: 3}
+  _result: {fileID: 0}
+  _effects:
+  - Id: 0
+    Clip: {fileID: 8300000, guid: 91c2622034bb5aa4fb65d94167103ee5, type: 3}
+    Volume: 0.6
+  - Id: 1
+    Clip: {fileID: 8300000, guid: 9b3bd0946a075cf4e91f47e8eeb10fab, type: 3}
+    Volume: 0.8
+  - Id: 2
+    Clip: {fileID: 8300000, guid: 9b0c2344acb85494ea4789c64e5daf97, type: 3}
+    Volume: 0.8
+  - Id: 10
+    Clip: {fileID: 8300000, guid: a0267457c174a0c42b524693caad64eb, type: 3}
+    Volume: 0.8
+  - Id: 11
+    Clip: {fileID: 8300000, guid: 1cd1f80f5f1222341b58a6d86c925a38, type: 3}
+    Volume: 0.8
+  - Id: 12
+    Clip: {fileID: 8300000, guid: 8957ae68a1d40ff40abb0a6c815095c1, type: 3}
+    Volume: 0.8
+  - Id: 13
+    Clip: {fileID: 8300000, guid: b4ab1b710cecbdb4a85368b3fabdcf5e, type: 3}
+    Volume: 0.8
+  - Id: 14
+    Clip: {fileID: 8300000, guid: 9238c7f13d388a04eb454cbc47335892, type: 3}
+    Volume: 0.4
+  - Id: 15
+    Clip: {fileID: 8300000, guid: 4c92a25c86313fb4a98a6de6a6944fe8, type: 3}
+    Volume: 0.8
+  - Id: 16
+    Clip: {fileID: 8300000, guid: e5860ca04db2931428d89b1911fef40c, type: 3}
+    Volume: 0.8
+  - Id: 17
+    Clip: {fileID: 8300000, guid: 98a81f34bdc93ed4ebe4e4f3724be47c, type: 3}
+    Volume: 0.8
+  - Id: 18
+    Clip: {fileID: 8300000, guid: 608c9eb0e4255e540ae8999a85f646c0, type: 3}
+    Volume: 0.8
+  - Id: 19
+    Clip: {fileID: 8300000, guid: 8860708e8d666f844aa1c2ac4c2fde55, type: 3}
+    Volume: 0.8
+  - Id: 20
+    Clip: {fileID: 8300000, guid: ad4db68ded4aefc4280806c0dea8000c, type: 3}
+    Volume: 0.8
