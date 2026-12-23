@@ -1446,7 +1446,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d8ab6fa361c03f14cbcf3cccb615d6d7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Eden.Game.ResultHost
-  _roundResultPrefab: {fileID: 0}
+  _roundResultPrefab: {fileID: 713191176, guid: ad8226ac61e54f34a41581c114bcbb8b, type: 3}
   _gameResultPrefab: {fileID: 0}
   _parent: {fileID: 8594857594093296401}
   _placeholder: {fileID: 6433263656944251289}

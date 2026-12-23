@@ -672,6 +672,34 @@ public static class FlowPlayChecks
             Check(!visuals.IsTransitioning && Mathf.Approximately(Vignette(), .25f),
                 "game end resets the presentation");
 
+            // 빈 정산은 직전 패널과 같은 프레임의 표시 예약을 모두 취소해야 한다.
+            var presentation = UnityEngine.Object.FindAnyObjectByType<RoundResultController>();
+            var host = presentation.GetComponentInParent<ResultHost>();
+            var scoreCanvas = presentation.GetComponent<Canvas>();
+            var popups = host.transform.Find("Popups").GetComponent<Canvas>();
+            var placeholder = popups.transform.Find("ResultPlaceholder").gameObject;
+            Check(host.GetComponentsInChildren<RoundResultController>(true).Length == 1 &&
+                scoreCanvas.isRootCanvas && scoreCanvas.worldCamera == Camera.main &&
+                scoreCanvas.sortingOrder < popups.sortingOrder && !scoreCanvas.GetComponent<GraphicRaycaster>(),
+                "one independent score canvas leaves HUD dialogs and input available");
+            var emptyResult = Report(Team.Citizen, Array.Empty<PlayerScore>());
+            await Send(Room(false), Start(), RoundHealth(1), Settlement(), RoundHealth(2));
+            await Wait(() => presentation.State != PresentationState.Idle);
+            Check(flow.State.Round == 2 && presentation.GetComponentsInChildren<PlayerScoreItem>().Length == 2,
+                "next round preserves previous settlement rows");
+            await Send(emptyResult);
+            Check(presentation.State == PresentationState.Idle && !presentation.GetComponentInChildren<PlayerScoreItem>(),
+                "empty settlement hides the previous round immediately");
+            await Send(RoundHealth(3), Settlement(), RoundHealth(4), emptyResult);
+            await Task.Yield();
+            Check(presentation.State == PresentationState.Idle, "empty settlement clears pending rows");
+            await Send(RoundHealth(5), Settlement());
+            await Wait(() => presentation.State != PresentationState.Idle);
+            Check(!placeholder.activeSelf, "score presentation replaces the temporary round dialog");
+            await Send(End(new uint[] { 0 }, scores), Room(false));
+            Check(presentation.State == PresentationState.Idle && placeholder.activeInHierarchy &&
+                placeholder.GetComponentInChildren<Button>(), "final result keeps the return button and hides round scores");
+
             var leaveGameplay = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
             await Wait(() => leaveGameplay.isDone);
 
