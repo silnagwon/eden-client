@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Eden.Game;
 using UnityEngine;
 
 /// <summary>플레이어 손패를 중앙 기준으로 겹쳐 배치합니다.</summary>
@@ -13,15 +14,34 @@ public class PlayerHandView : MonoBehaviour
     [SerializeField, Min(1f)] private float _liftSpeed = 700f;
     [SerializeField, Min(0f)] private float _maximumHandWidth = 1300f;
     [SerializeField] private RectTransform _layoutRoot;
+    [SerializeField] private CardFactory _cardFactory;
 
     public List<Card> PlayerHand = new();
     private readonly List<RectTransform> _layoutCards = new();
     private RectTransform _selectedCard;
+    private bool _cardInputEnabled = true;
+
+    internal CardFactory Factory => _cardFactory;
+    internal Transform HandRoot => LayoutParent;
+
+    private void OnEnable()
+    {
+        var flow = GameFlowController.Instance;
+        if (_cardFactory != null && flow != null && flow.TryGetComponent<PlayerStateSync>(out var sync))
+            sync.AttachHandView(this);
+    }
+
+    private void OnDisable()
+    {
+        var flow = GameFlowController.Instance;
+        if (flow != null && flow.TryGetComponent<PlayerStateSync>(out var sync))
+            sync.DetachHandView(this);
+    }
 
     private void Update() => AnimateSelectedCard();
 
     //PlayerHandInfoInput()이걸로 리스트 되면 실행됨
-    public void PlayerHandInfoInput(List<Card> playerhand)
+    public void PlayerHandInfoInput(IReadOnlyList<Card> playerhand)
     {
         PlayerHand = playerhand != null ? new List<Card>(playerhand) : new List<Card>();
         _selectedCard = null;
@@ -90,7 +110,7 @@ public class PlayerHandView : MonoBehaviour
 
     internal void SelectCard(RectTransform selected)
     {
-        if (selected == null)
+        if (!_cardInputEnabled || selected == null)
             return;
 
         // 같은 카드를 다시 누르면 선택을 해제하고 기본 겹침 순서를 복원합니다.
@@ -104,6 +124,14 @@ public class PlayerHandView : MonoBehaviour
         _selectedCard = selected;
         ArrangeCards();
         selected.SetAsLastSibling();
+    }
+
+    internal void SetCardInputEnabled(bool enabled)
+    {
+        _cardInputEnabled = enabled;
+        if (enabled || _selectedCard == null) return;
+        _selectedCard = null;
+        ArrangeCards();
     }
 
     private void AnimateSelectedCard()

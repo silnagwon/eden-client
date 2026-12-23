@@ -4,6 +4,68 @@ using MemoryPack;
 namespace Eden.Network.Protocol
 {
     [MemoryPackable]
+    public sealed partial class AttackGuardGuideNotification : IServerPacket { }
+
+    [MemoryPackable]
+    public sealed partial class MorningCardUsedNotification : IServerPacket
+    {
+        public uint playerId;
+        public CardId cardId;
+        public uint targetPlayerId;
+        public uint targetHp;
+    }
+
+    [MemoryPackable]
+    public sealed partial class MorningAttackResultNotification : IServerPacket
+    {
+        public uint attackerId;
+        public uint targetPlayerId;
+        public bool blocked;
+        public uint targetHp;
+    }
+
+    [MemoryPackable]
+    public sealed partial class NightResultNotification : IServerPacket
+    {
+        public uint round;
+        public uint cycle;
+        public NightEffect[] effects;
+        public uint[] faintedPlayerIds;
+        public PlayerHp[] hps;
+    }
+
+    public enum NightEffectType : byte { Attacked = 0, AttackBlocked = 1, Healed = 2, Looted = 3 }
+
+    [MemoryPackable]
+    public sealed partial class NightEffect
+    {
+        public NightEffectType type;
+        public uint targetPlayerId;
+        public uint amount;
+    }
+
+    [MemoryPackable]
+    public sealed partial class PlayerHp
+    {
+        public uint playerId;
+        public uint hp;
+    }
+
+    [MemoryPackable]
+    public sealed partial class PoliceResultNotification : IServerPacket
+    {
+        public uint targetPlayerId;
+        public bool isMafia;
+    }
+
+    [MemoryPackable]
+    public sealed partial class RoundStartedNotification : IServerPacket
+    {
+        public uint round;
+        public PlayerHp[] hps;
+    }
+
+    [MemoryPackable]
     public sealed partial class ChatNotification : IServerPacket
     {
         public ChatChannel channel;

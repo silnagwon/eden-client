@@ -15,6 +15,7 @@ namespace Eden.Network
         void Receive(KickedNotification packet);
         void Receive(RoomRemovedNotification packet);
         void Receive(GameStartedNotification packet);
+        void Receive(RoundStartedNotification packet);
         void Receive(JobAssignedNotification packet);
         void Receive(QuestAssignedNotification packet);
         void Receive(QuestCompletedNotification packet);
@@ -23,6 +24,10 @@ namespace Eden.Network
         void Receive(MorningStartedNotification packet);
         void Receive(TurnStartedNotification packet);
         void Receive(NightStartedNotification packet);
+        void Receive(MorningCardUsedNotification packet);
+        void Receive(AttackGuardGuideNotification packet);
+        void Receive(MorningAttackResultNotification packet);
+        void Receive(NightResultNotification packet);
         void Receive(PlayerEliminatedNotification packet);
         void Receive(RoundResultNotification packet);
         void Receive(GameEndedNotification packet);
@@ -122,6 +127,7 @@ namespace Eden.Network
                 KickedNotification p => r => r.Receive(p),
                 RoomRemovedNotification p => r => r.Receive(p),
                 GameStartedNotification p => r => r.Receive(p),
+                RoundStartedNotification p => r => r.Receive(p),
                 JobAssignedNotification p => r => r.Receive(p),
                 QuestAssignedNotification p => r => r.Receive(p),
                 QuestCompletedNotification p => r => r.Receive(p),
@@ -130,6 +136,10 @@ namespace Eden.Network
                 MorningStartedNotification p => r => r.Receive(p),
                 TurnStartedNotification p => r => r.Receive(p),
                 NightStartedNotification p => r => r.Receive(p),
+                MorningCardUsedNotification p => r => r.Receive(p),
+                AttackGuardGuideNotification p => r => r.Receive(p),
+                MorningAttackResultNotification p => r => r.Receive(p),
+                NightResultNotification p => r => r.Receive(p),
                 PlayerEliminatedNotification p => r => r.Receive(p),
                 RoundResultNotification p => r => r.Receive(p),
                 GameEndedNotification p => r => r.Receive(p),

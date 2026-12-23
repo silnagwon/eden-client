@@ -38,7 +38,11 @@ namespace Eden.Game
         NightSubmissionChanged = 1 << 20,
         QuestCompleted = 1 << 21,
         ReturnedToRoom = 1 << 22,
-        Disconnected = 1 << 23
+        Disconnected = 1 << 23,
+        Health = 1 << 24,
+        MorningAttackResult = 1 << 25,
+        GuardResponse = 1 << 26,
+        NightCardResult = 1 << 27,
     }
 
     /// <summary>대기실 명단이나 다음 게임에 영향을 받지 않는 종료 시점의 공개 결과.</summary>
@@ -66,7 +70,7 @@ namespace Eden.Game
         }
 
         public bool TryGetScore(uint playerId, out uint score) =>
-            GameState.TryFindScore(Scores, playerId, out score);
+            GameState.TryFindPlayerValue(Scores, playerId, out score);
     }
 
     /// <summary>정산 시 서버가 공개한 정보만 보관한다. 점수는 해당 라운드까지의 누적값이다.</summary>
@@ -88,7 +92,7 @@ namespace Eden.Game
         }
 
         public bool TryGetScore(uint playerId, out uint score) =>
-            GameState.TryFindScore(Scores, playerId, out score);
+            GameState.TryFindPlayerValue(Scores, playerId, out score);
 
         public bool TryGetQuest(uint playerId, out (QuestType Type, uint BonusScore) quest)
         {
@@ -100,6 +104,22 @@ namespace Eden.Game
                 }
             quest = default;
             return false;
+        }
+    }
+
+    public sealed class NightCardResult
+    {
+        public uint Round { get; }
+        public uint Cycle { get; }
+        public IReadOnlyList<(NightEffectType Type, uint TargetPlayerId, uint Amount)> Effects { get; }
+        public IReadOnlyList<uint> FaintedPlayerIds { get; }
+
+        internal NightCardResult(NightResultNotification packet)
+        {
+            Round = packet.round;
+            Cycle = packet.cycle;
+            Effects = Array.AsReadOnly(packet.effects.Select(effect => (effect.type, effect.targetPlayerId, effect.amount)).ToArray());
+            FaintedPlayerIds = Array.AsReadOnly(packet.faintedPlayerIds.ToArray());
         }
     }
 
@@ -125,11 +145,23 @@ namespace Eden.Game
         public uint? TurnPlayerId { get; internal set; }
         public uint TimeLimitSeconds { get; internal set; }
         public double? StartedAt { get; internal set; }
+        internal double? TurnPausedAt { get; set; }
         public uint SecondsLeft { get; internal set; }
 
         // 서버가 절대 마감 시각을 보내지 않으므로 수신 시각 기준으로 표시만 한다.
         public double RemainingSeconds(double now) => StartedAt.HasValue
-            ? Math.Max(0, TimeLimitSeconds - Math.Max(0, now - StartedAt.Value)) : 0;
+            ? Math.Max(0, TimeLimitSeconds - Math.Max(0, Math.Min(now, TurnPausedAt ?? now) - StartedAt.Value)) : 0;
+
+        public IReadOnlyList<(uint PlayerId, uint Hp)> Health { get; internal set; } = Array.Empty<(uint, uint)>();
+        public bool TryGetHp(uint playerId, out uint hp) => TryFindPlayerValue(Health, playerId, out hp);
+        public bool IsFainted(uint playerId) => TryGetHp(playerId, out uint hp) && hp == 0;
+        public (uint AttackerId, uint TargetPlayerId, bool Blocked, uint TargetHp)? MorningAttack { get; internal set; }
+        internal uint? PendingAttackTargetId { get; set; }
+        public double? GuardResponseDeadline { get; internal set; }
+        public uint GuardSecondsLeft { get; internal set; }
+        internal ulong? PendingGuardRequest { get; set; }
+        public NightCardResult LastNightCards { get; internal set; }
+        internal bool IsCurrentNightResolved => LastNightCards?.Round == Round && LastNightCards?.Cycle == Cycle;
 
         public PlayerJob? Job { get; internal set; }
         public IReadOnlyList<uint> MafiaPlayerIds { get; internal set; } = Array.Empty<uint>();
@@ -138,11 +170,13 @@ namespace Eden.Game
         public bool IsQuestCompleted => CompletedQuest.HasValue;
         public IReadOnlyList<(uint CardInstanceId, CardId CardId)> Hand
             { get; internal set; } = Array.Empty<(uint, CardId)>();
+        internal bool IsHandSnapshotRejected { get; set; }
         public uint DiscardRequired { get; internal set; }
         // 버리기를 마친 뒤에도 서버가 턴을 넘길 때까지 일반 행동은 잠근다.
         public bool IsEndingTurn { get; internal set; }
         public NightSubmission NightSubmission { get; internal set; }
         internal ulong? PendingRequest { get; set; }
+        internal IReadOnlyList<uint> PendingDiscardIds { get; set; }
         public bool IsRequestPending => PendingRequest.HasValue;
 
         public IReadOnlyList<(uint PlayerId, uint Score)> Scores
@@ -153,18 +187,18 @@ namespace Eden.Game
         public GameResult FinalResult { get; internal set; }
 
         /// <summary>서버가 아직 알려주지 않은 점수와 확정된 0점을 구분한다.</summary>
-        public bool TryGetScore(uint playerId, out uint score) => TryFindScore(Scores, playerId, out score);
+        public bool TryGetScore(uint playerId, out uint score) => TryFindPlayerValue(Scores, playerId, out score);
 
-        internal static bool TryFindScore(IReadOnlyList<(uint PlayerId, uint Score)> scores,
-            uint playerId, out uint score)
+        internal static bool TryFindPlayerValue(IReadOnlyList<(uint PlayerId, uint Value)> entries,
+            uint playerId, out uint value)
         {
-            foreach (var entry in scores)
+            foreach (var entry in entries)
                 if (entry.PlayerId == playerId)
                 {
-                    score = entry.Score;
+                    value = entry.Value;
                     return true;
                 }
-            score = default;
+            value = default;
             return false;
         }
 
@@ -189,6 +223,8 @@ namespace Eden.Game
             // 정산 없이 더 높은 번호가 온 경우에만 이전 라운드의 배정도 정리한다.
             if (IsRoundActive) ClearRoundData();
             else ClearTurn();
+            Health = Array.Empty<(uint, uint)>();
+            LastNightCards = null;
             Round = round;
             Cycle = 0;
             Phase = GamePhase.Preparing;
@@ -198,11 +234,18 @@ namespace Eden.Game
         {
             TurnPlayerId = null;
             StartedAt = null;
+            TurnPausedAt = null;
             TimeLimitSeconds = 0;
             SecondsLeft = 0;
+            MorningAttack = null;
+            PendingAttackTargetId = null;
+            GuardResponseDeadline = null;
+            GuardSecondsLeft = 0;
+            PendingGuardRequest = null;
             IsEndingTurn = false;
             NightSubmission = NightSubmission.None;
             PendingRequest = null;
+            PendingDiscardIds = null;
             DiscardRequired = 0;
         }
 
@@ -215,6 +258,7 @@ namespace Eden.Game
             Quest = null;
             CompletedQuest = null;
             Hand = Array.Empty<(uint, CardId)>();
+            IsHandSnapshotRejected = false;
         }
     }
 }

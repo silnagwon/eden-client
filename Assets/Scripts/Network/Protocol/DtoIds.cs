@@ -57,5 +57,11 @@ namespace Eden.Network.Protocol
         NightStarted = 3111,
         MorningStarted = 3112,
         TurnStarted = 3113,
+        AttackGuardGuide = 3114,
+        MorningCardUsed = 3115,
+        MorningAttackResult = 3116,
+        NightResult = 3120,
+        PoliceResult = 3121,
+        RoundStarted = 3122,
     }
 }

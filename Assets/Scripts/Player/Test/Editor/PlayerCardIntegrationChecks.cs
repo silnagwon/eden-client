@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Eden.Network.Protocol;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -47,8 +48,10 @@ public static class PlayerCardIntegrationChecks
             ExpectFailure<ArgumentNullException>(() => hand.Initialize(factory, null));
             hand.Initialize(factory, root);
 
-            foreach (CardType type in Enum.GetValues(typeof(CardType)))
+            foreach (CardId cardId in Enum.GetValues(typeof(CardId)))
             {
+                CardType type = CardIdMapping.ToCardType(cardId)
+                    ?? throw new InvalidOperationException($"{cardId} 카드 매핑이 없습니다.");
                 uint id = (uint)cards.Count;
                 Card card = hand.AddCard(type, id);
                 Require(card.IsInitialized && card.CardType == type && card.CardInstanceId == id, "카드 초기화");

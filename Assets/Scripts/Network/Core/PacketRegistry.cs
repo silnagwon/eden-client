@@ -65,6 +65,12 @@ namespace Eden.Network
             RegisterServerPacket<NightStartedNotification>(ResponseIds.NightStarted, InGame);
             RegisterServerPacket<MorningStartedNotification>(ResponseIds.MorningStarted, InGame);
             RegisterServerPacket<TurnStartedNotification>(ResponseIds.TurnStarted, InGame);
+            RegisterServerPacket<AttackGuardGuideNotification>(ResponseIds.AttackGuardGuide, InGame);
+            RegisterServerPacket<MorningCardUsedNotification>(ResponseIds.MorningCardUsed, InGame);
+            RegisterServerPacket<MorningAttackResultNotification>(ResponseIds.MorningAttackResult, InGame);
+            RegisterServerPacket<NightResultNotification>(ResponseIds.NightResult, InGame);
+            RegisterServerPacket<PoliceResultNotification>(ResponseIds.PoliceResult, InGame);
+            RegisterServerPacket<RoundStartedNotification>(ResponseIds.RoundStarted, InGame);
         }
 
         private static void RegisterRequest<T>(RequestIds id, PacketTarget target) where T : class, IRequest

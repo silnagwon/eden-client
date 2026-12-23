@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Eden.Network.Protocol;
@@ -11,11 +12,14 @@ namespace Eden.Game
     public sealed class PlayerStateSync : MonoBehaviour
     {
         private const GameChange Relevant = GameChange.GameStarted | GameChange.Participants |
-            GameChange.Job | GameChange.Quest | GameChange.GameEnded | GameChange.Session;
+            GameChange.Job | GameChange.Quest | GameChange.GameEnded | GameChange.Session | GameChange.Health;
 
         private GameFlowController _flow;
         private PlayerRegistry _registry;
         private readonly HashSet<PlayerInfo> _created = new();
+        private PlayerHandView _handView;
+        private PlayerHandManager _sceneHand;
+        private IReadOnlyList<(uint CardInstanceId, CardId CardId)> _appliedHand;
 
         private void OnEnable()
         {
@@ -23,13 +27,25 @@ namespace Eden.Game
             if (_flow != GameFlowController.Instance) return;
             _registry = GetComponent<PlayerRegistry>();
             _flow.StateChanged += OnStateChanged;
+            _flow.HandSnapshotChanged += SyncHand;
             Apply(_flow.State);
+            foreach (var view in FindObjectsByType<PlayerHandView>(FindObjectsSortMode.None))
+            {
+                if (!view.isActiveAndEnabled || view.Factory == null) continue;
+                AttachHandView(view);
+                break;
+            }
         }
 
         private void OnDisable()
         {
-            if (_flow != null) _flow.StateChanged -= OnStateChanged;
+            if (_flow != null)
+            {
+                _flow.StateChanged -= OnStateChanged;
+                _flow.HandSnapshotChanged -= SyncHand;
+            }
             if (_registry != null) ClearPlayers();
+            _handView = null;
         }
 
         private void OnStateChanged(GameChange changes, GameState state)
@@ -89,9 +105,84 @@ namespace Eden.Game
             }
 
             PlayerCardAction action = null;
-            if (_registry.TryGetLocalPlayer(out var owner) && !owner.TryGetComponent(out action))
-                action = owner.gameObject.AddComponent<PlayerCardAction>();
+            if (_registry.TryGetLocalPlayer(out var owner))
+            {
+                if (!owner.TryGetComponent(out action))
+                    action = owner.gameObject.AddComponent<PlayerCardAction>();
+                if (!action.IsConfigured)
+                    action.Initialize(_registry, owner.GetComponent<PlayerHandManager>());
+                if (_handView != null && (_sceneHand == null || _sceneHand.gameObject != owner.gameObject))
+                    SyncHand(state);
+            }
+            else if (_sceneHand != null) ClearSceneHand();
             _flow.BindCardAction(action);
+        }
+
+        internal bool HasCurrentHand(GameState state) => _handView == null ||
+            (_sceneHand != null && ReferenceEquals(_appliedHand, state.Hand));
+
+        internal void AttachHandView(PlayerHandView view)
+        {
+            if (!isActiveAndEnabled || _registry == null || view.Factory == null || _handView == view) return;
+            ClearSceneHand();
+            _handView = view;
+            SyncHand(_flow.State);
+            _flow.RefreshCardWindow();
+        }
+
+        internal void DetachHandView(PlayerHandView view)
+        {
+            if (!ReferenceEquals(_handView, view)) return;
+            ClearSceneHand();
+            _handView = null;
+            _flow.RefreshCardWindow();
+        }
+
+        private void SyncHand(GameState state)
+        {
+            if (_handView == null) return;
+            if (!state.IsLocalParticipant || !_registry.TryGetLocalPlayer(out var local) || local.PlayerId != state.LocalPlayerId)
+            {
+                ClearSceneHand();
+                return;
+            }
+            if (state.IsHandSnapshotRejected)
+            {
+                _handView.SetCardInputEnabled(false);
+                return;
+            }
+
+            try
+            {
+                var hand = local.GetComponent<PlayerHandManager>();
+                if (_sceneHand != hand)
+                {
+                    ClearSceneHand();
+                    hand.Initialize(_handView.Factory, _handView.HandRoot);
+                    _sceneHand = hand;
+                }
+
+                if (_sceneHand.ApplySnapshot(state.Hand))
+                    _handView.PlayerHandInfoInput(_sceneHand.PlayerHands);
+                _appliedHand = state.Hand;
+                _handView.SetCardInputEnabled(true);
+            }
+            catch (Exception error)
+            {
+                _appliedHand = null;
+                _handView.SetCardInputEnabled(false);
+                Debug.LogWarning($"손패 카드를 동기화할 수 없습니다. {error.Message}", this);
+            }
+        }
+
+        private void ClearSceneHand()
+        {
+            if (_sceneHand != null) _sceneHand.ReleaseSceneBinding();
+            _sceneHand = null;
+            _appliedHand = null;
+            if (_handView == null) return;
+            _handView.SetCardInputEnabled(false);
+            _handView.PlayerHandInfoInput(null);
         }
 
         private static void ApplyPlayer(PlayerInfo player, GameState state)
@@ -110,7 +201,8 @@ namespace Eden.Game
                 state.MafiaPlayerIds.Contains(id);
             // 동료 표시는 본인의 비공개 목록에서만 얻는다. 원격 참가자의 직업과 퀘스트는 미공개다.
             player.ApplyGameData(profile, local ? MapJob(state.Job) : Job.PlayerID.Unknown, teammate,
-                local ? state.Quest : null, local ? state.CompletedQuest : null);
+                local ? state.Quest : null, local ? state.CompletedQuest : null,
+                state.TryGetHp(id, out uint hp) ? hp : (uint?)null);
         }
 
         private static Job.PlayerID MapJob(PlayerJob? job) => job switch
@@ -125,6 +217,7 @@ namespace Eden.Game
         private void ClearPlayers()
         {
             if (_flow != null) _flow.BindCardAction(null);
+            ClearSceneHand();
             foreach (uint id in _registry.GetPlayerIds()) Remove(id);
             _created.Clear();
         }

@@ -52,8 +52,9 @@ public sealed class DefenseCard : Card
 
             try
             {
-                await _selectionUI.ShowAsync(this, cancellationToken);
+                bool confirmed = await _selectionUI.ShowAsync(this, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
+                return new CardSelectionResult(CardType, CardInstanceId, useDefense: confirmed);
             }
             finally
             {
@@ -62,7 +63,7 @@ public sealed class DefenseCard : Card
             }
         }
 
-        // 밤에는 이미 카드가 선택되어 있습니다. 두 경우 모두 추가 대상은 없습니다.
+        // 밤에는 카드 제출 외에 반응 결정을 받지 않는다.
         return new CardSelectionResult(CardType, CardInstanceId);
     }
 }

@@ -120,7 +120,7 @@ namespace Eden.Network.Protocol
     public sealed partial class CardUseData
     {
         public uint cardInstanceId;
-        public uint? targetPlayerId;
+        public uint targetPlayerId; // 대상 없는 카드의 전송값은 0입니다.
     }
 
     [MemoryPackable]

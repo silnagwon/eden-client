@@ -17,7 +17,8 @@ public class PlayerInfo : MonoBehaviour
     public uint PlayerId => _playerId ?? throw new InvalidOperationException("플레이어 ID가 지정되지 않았습니다.");
     internal PlayerRegistry Registry { get; set; }
     public bool IsLocalPlayer => Registry != null && Registry.LocalPlayerId == _playerId;
-    public bool IsTargetable => _targetable && isActiveAndEnabled && IsInitialized;
+    public bool IsTargetable => _targetable && !IsFainted && isActiveAndEnabled && IsInitialized;
+    public bool IsFainted => _hp != null && _hp.ServerHp == 0;
     public Job.PlayerID PlayerJob => RequireReady(_job).PlayerJob;
     public (string Nickname, uint ColorId, uint FaceId, bool IsReady)? Profile { get; private set; }
     public bool IsMafiaTeammate { get; private set; }
@@ -57,16 +58,17 @@ public class PlayerInfo : MonoBehaviour
     // 한 패킷의 변경 사항을 모두 적용한 뒤에만 기존 PlayerChanged 구독자에게 알린다.
     internal void ApplyGameData((string Nickname, uint ColorId, uint FaceId, bool IsReady)? profile,
         Job.PlayerID job, bool isMafiaTeammate, (QuestType Type, uint TargetPlayerId)? quest,
-        (QuestType Type, uint BonusScore)? completed)
+        (QuestType Type, uint BonusScore)? completed, uint? serverHp = null)
     {
         if (Profile == profile && PlayerJob == job && IsMafiaTeammate == isMafiaTeammate &&
-            PersonalQuest == quest && CompletedQuest == completed) return;
+            PersonalQuest == quest && CompletedQuest == completed && _hp.ServerHp == serverHp) return;
 
         Profile = profile;
         _job.PlayerJob = job;
         IsMafiaTeammate = isMafiaTeammate;
         PersonalQuest = quest;
         CompletedQuest = completed;
+        _hp.ApplyServerHp(serverHp);
         NotifyStateChanged();
     }
 
