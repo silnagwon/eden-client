@@ -43,6 +43,7 @@ namespace Eden.Game
         MorningAttackResult = 1 << 25,
         GuardResponse = 1 << 26,
         NightCardResult = 1 << 27,
+        PoliceResult = 1 << 28,
     }
 
     /// <summary>대기실 명단이나 다음 게임에 영향을 받지 않는 종료 시점의 공개 결과.</summary>
@@ -161,6 +162,8 @@ namespace Eden.Game
         public uint GuardSecondsLeft { get; internal set; }
         internal ulong? PendingGuardRequest { get; set; }
         public NightCardResult LastNightCards { get; internal set; }
+        /// <summary>본인이 경찰일 때 이번 라운드에 조사한 결과입니다. 직업은 라운드마다 바뀌므로 라운드가 끝나면 비웁니다.</summary>
+        public IReadOnlyList<(uint PlayerId, bool IsMafia)> PoliceResults { get; internal set; } = Array.Empty<(uint, bool)>();
         internal bool IsCurrentNightResolved => LastNightCards?.Round == Round && LastNightCards?.Cycle == Cycle;
 
         public PlayerJob? Job { get; internal set; }
@@ -257,6 +260,7 @@ namespace Eden.Game
             MafiaPlayerIds = Array.Empty<uint>();
             Quest = null;
             CompletedQuest = null;
+            PoliceResults = Array.Empty<(uint, bool)>();
             Hand = Array.Empty<(uint, CardId)>();
             IsHandSnapshotRejected = false;
         }

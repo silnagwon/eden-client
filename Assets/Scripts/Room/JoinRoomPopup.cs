@@ -54,7 +54,7 @@ namespace Eden.Room
             ShowInfo(string.Empty);
             try
             {
-                var rooms = await _client.GetRoomsAsync();
+                var rooms = await Client.GetRoomsAsync();
                 if (this == null) return;
                 _emptyText.text = "열린 방이 없습니다";
                 SetRooms(rooms);
@@ -69,7 +69,7 @@ namespace Eden.Room
         private async Task Send(RoomSummary room)
         {
             ShowInfo("참가하는 중입니다...");
-            var result = await _client.JoinRoomAsync(room.roomId, room.hasPassword ? _password.text : null);
+            var result = await Client.JoinRoomAsync(room.roomId, room.hasPassword ? _password.text : null);
             if (result == Result.Ok) Close();
             else ShowError(Describe(result));
         }

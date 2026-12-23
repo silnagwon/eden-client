@@ -14,17 +14,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CardDatabase
   _cards:
   - _cardType: 0
-    _cardImage: {fileID: 0}
-    _description:
+    _cardImage: {fileID: -4965549204411235530, guid: af3b897c857455041b911c140347792d, type: 3}
+    _description: "\uACF5\uACA9: \uD55C \uBA85\uC758 \uCCB4\uB825\uC744 1 \uAE4E\uC2B5\uB2C8\uB2E4. \uD134\uB9C8\uB2E4 \uD55C \uC7A5\uB9CC \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
   - _cardType: 1
-    _cardImage: {fileID: 0}
-    _description:
+    _cardImage: {fileID: 7468839611342112069, guid: b6f862b753942a64ca00991ab6795ec9, type: 3}
+    _description: "\uD68C\uBCF5: \uD55C \uBA85\uC758 \uCCB4\uB825\uC744 1 \uCC44\uC6C1\uB2C8\uB2E4."
   - _cardType: 2
-    _cardImage: {fileID: 0}
-    _description:
+    _cardImage: {fileID: 3441174712560626035, guid: da585f38ffb4db84ba483249f940e9d5, type: 3}
+    _description: "\uBC29\uC5B4: \uB0AE\uC5D0\uB294 \uACF5\uACA9\uBC1B\uC558\uC744 \uB54C \uB9C9\uACE0, \uBC24\uC5D0\uB294 \uBBF8\uB9AC \uB0B4\uC11C \uB9C9\uC2B5\uB2C8\uB2E4."
   - _cardType: 3
-    _cardImage: {fileID: 0}
-    _description:
+    _cardImage: {fileID: 3679636224583435865, guid: 71363edec7202cb4eb31c06543d4a5d4, type: 3}
+    _description: "\uC57D\uD0C8: \uD55C \uBA85\uC758 \uC190\uD328\uC5D0\uC11C \uCE74\uB4DC \uD55C \uC7A5\uC744 \uAC00\uC838\uC635\uB2C8\uB2E4."
   - _cardType: 4
-    _cardImage: {fileID: 0}
-    _description:
+    _cardImage: {fileID: 1931538429173756180, guid: 74d5c1e6cd7cf464081b92646026c297, type: 3}
+    _description: "\uBCF4\uAE09: \uCE74\uB4DC \uB450 \uC7A5\uC744 \uB354 \uBC1B\uC2B5\uB2C8\uB2E4."

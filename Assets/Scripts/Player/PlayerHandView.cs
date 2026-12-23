@@ -7,6 +7,7 @@ public class PlayerHandView : MonoBehaviour
 {
     [SerializeField, Min(0f)] private float _normalHeight = 250f;
     [SerializeField, Min(0f)] private float _selectedHeight = 70f;
+    [SerializeField, Min(0f)] private float _hoverHeight = 24f;
     [SerializeField, Min(0f)] private float _minimumVisibleWidth = 6f;
     [SerializeField, Min(0f)] private float _maximumVisibleWidth = 110f;
     [SerializeField, Min(0f)] private float _sideTiltDegrees = 6f;
@@ -19,6 +20,7 @@ public class PlayerHandView : MonoBehaviour
     public List<Card> PlayerHand = new();
     private readonly List<RectTransform> _layoutCards = new();
     private RectTransform _selectedCard;
+    private RectTransform _hoveredCard;
     private bool _cardInputEnabled = true;
 
     internal CardFactory Factory => _cardFactory;
@@ -110,7 +112,8 @@ public class PlayerHandView : MonoBehaviour
 
     internal void SelectCard(RectTransform selected)
     {
-        if (!_cardInputEnabled || selected == null)
+        // 게임 중에는 실제로 고른 카드만 올린다. 클릭은 PlayerCardAction이 처리한다.
+        if (!_cardInputEnabled || selected == null || GameFlowController.Instance != null)
             return;
 
         // 같은 카드를 다시 누르면 선택을 해제하고 기본 겹침 순서를 복원합니다.
@@ -144,11 +147,29 @@ public class PlayerHandView : MonoBehaviour
                 continue;
 
             float baseY = _normalHeight - Mathf.Abs(i - center) * _sideDropPerCard;
-            float targetY = rect == _selectedCard ? baseY + _selectedHeight : baseY;
+            float targetY = baseY + (IsLifted(rect) ? _selectedHeight : rect == _hoveredCard ? _hoverHeight : 0f);
             Vector2 position = rect.anchoredPosition;
             position.y = Mathf.MoveTowards(position.y, targetY, _liftSpeed * Time.deltaTime);
             rect.anchoredPosition = position;
         }
+    }
+
+    internal bool IsLifted(RectTransform rect)
+    {
+        var flow = GameFlowController.Instance;
+        if (flow == null) return rect == _selectedCard;
+        return flow.Cards != null && rect.TryGetComponent<Card>(out var card) && flow.Cards.IsChosen(card);
+    }
+
+    internal IReadOnlyList<RectTransform> LayoutCards => _layoutCards;
+
+    /// <summary>마우스를 올린 카드입니다. 없으면 null입니다.</summary>
+    internal Card HoveredCard => _hoveredCard != null && _hoveredCard.TryGetComponent<Card>(out var card) ? card : null;
+
+    internal void SetHovered(RectTransform card, bool hovered)
+    {
+        if (hovered) _hoveredCard = card;
+        else if (_hoveredCard == card) _hoveredCard = null;
     }
 
     private float GetCardWidth()

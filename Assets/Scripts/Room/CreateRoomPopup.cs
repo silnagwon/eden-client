@@ -93,7 +93,7 @@ namespace Eden.Room
         private async Task Send(CreateRoomRequest request)
         {
             ShowInfo("방을 만드는 중입니다...");
-            var result = await _client.CreateRoomAsync(request);
+            var result = await Client.CreateRoomAsync(request);
             if (result == Result.Ok) Close();
             else ShowError(Describe(result));
         }

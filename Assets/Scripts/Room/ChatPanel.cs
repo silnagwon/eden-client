@@ -14,7 +14,8 @@ namespace Eden.Room
         private const int MaxLength = 200;
         private const int MaxMessages = 100;
 
-        [SerializeField] private RoomClient _client;
+        private static RoomClient Client => RoomClient.Instance;
+
         [SerializeField] private GameObject _panel;
         [SerializeField] private Button _openButton;
         [SerializeField] private Button _closeButton;
@@ -23,6 +24,7 @@ namespace Eden.Room
         [SerializeField] private ScrollRect _scroll;
         [SerializeField] private ChatMessageItem _messageTemplate;
         [SerializeField] private TMP_InputField _input;
+        [SerializeField] private bool _openOnStart = true;
 
         private readonly Queue<ChatMessageItem> _messages = new();
         private int _unreadMessages;
@@ -34,11 +36,18 @@ namespace Eden.Room
             _input.onSubmit.AddListener(Send);
             _openButton.onClick.AddListener(() => SetOpen(true));
             _closeButton.onClick.AddListener(() => SetOpen(false));
-            SetOpen(true);
+            SetOpen(_openOnStart);
         }
 
-        private void OnEnable() => _client.ChatReceived += Add;
-        private void OnDisable() => _client.ChatReceived -= Add;
+        private void OnEnable()
+        {
+            if (Client != null) Client.ChatReceived += Add;
+        }
+
+        private void OnDisable()
+        {
+            if (Client != null) Client.ChatReceived -= Add;
+        }
 
         public void Clear()
         {
@@ -59,7 +68,7 @@ namespace Eden.Room
         private void Add(ChatNotification chat)
         {
             // 지난 메시지를 읽는 중이면 스크롤을 옮기지 않습니다.
-            bool follow = chat.playerId == _client.LocalPlayerId || IsAtBottom();
+            bool follow = chat.playerId == Client.LocalPlayerId || IsAtBottom();
             var item = _messages.Count < MaxMessages
                 ? Instantiate(_messageTemplate, _scroll.content)
                 : _messages.Dequeue();
@@ -96,7 +105,7 @@ namespace Eden.Room
             if (message.Length == 0) return;
             try
             {
-                await _client.SendChatAsync(message);
+                await Client.SendChatAsync(message);
             }
             catch (Exception error)
             {

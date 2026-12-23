@@ -111,7 +111,7 @@ namespace Eden.Room
         {
             var look = _look;
             ShowInfo("저장하는 중입니다...");
-            var result = await _client.CustomizeAsync(look);
+            var result = await Client.CustomizeAsync(look);
             if (result != Result.Ok)
             {
                 ShowError(Describe(result));

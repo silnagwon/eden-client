@@ -18,6 +18,9 @@ namespace Eden.Game
         public GameState State { get; private set; } = new();
         public event Action<GameChange, GameState> StateChanged;
         internal event Action<GameState> HandSnapshotChanged;
+        /// <summary>아침에 공개된 카드 사용입니다. 상태에 남지 않는 연출용 알림이며 대상이 없으면 null입니다.</summary>
+        public event Action<uint, CardId, uint?> CardUsed;
+        internal PlayerCardAction Cards => _cards;
 
         private GamePacketHandler _handler;
         private PlayerStateSync _playerSync;
@@ -26,6 +29,7 @@ namespace Eden.Game
         private ulong _nextRequest;
         private readonly Queue<(GameChange Changes, GameState Snapshot)> _events = new();
         private bool _publishing;
+        private bool _investigating;
 
         private void Awake()
         {
@@ -59,6 +63,7 @@ namespace Eden.Game
             Instance = null;
             StateChanged = null;
             HandSnapshotChanged = null;
+            CardUsed = null;
         }
 
         public double RemainingSeconds => State.RemainingSeconds(Time.realtimeSinceStartupAsDouble);
@@ -109,8 +114,8 @@ namespace Eden.Game
         {
             PlayerCardAction.SelectionMode.Discard => CanDiscard,
             PlayerCardAction.SelectionMode.Morning => HandInputReady && CanAct && State.IsMyTurn,
-            PlayerCardAction.SelectionMode.Night => HandInputReady && CanAct && State.Phase == GamePhase.Night &&
-                State.NightSubmission == NightSubmission.None,
+            PlayerCardAction.SelectionMode.Night or PlayerCardAction.SelectionMode.Investigate =>
+                HandInputReady && CanAct && State.Phase == GamePhase.Night && State.NightSubmission == NightSubmission.None,
             PlayerCardAction.SelectionMode.MorningReaction => HandInputReady && CanRespondToGuard && !State.IsRequestPending,
             _ => false,
         };
@@ -120,7 +125,8 @@ namespace Eden.Game
             if (_cards == null) return;
             var mode = State.GuardResponseDeadline.HasValue ? PlayerCardAction.SelectionMode.MorningReaction :
                 State.DiscardRequired > 0 ? PlayerCardAction.SelectionMode.Discard :
-                State.Phase == GamePhase.Night ? PlayerCardAction.SelectionMode.Night : PlayerCardAction.SelectionMode.Morning;
+                State.Phase == GamePhase.Night ? (_investigating ? PlayerCardAction.SelectionMode.Investigate : PlayerCardAction.SelectionMode.Night) :
+                PlayerCardAction.SelectionMode.Morning;
             if (!_cards.IsReady || !CardInputAllowed(mode) || State.Hand.Count == 0)
             {
                 _cards.CloseWindow();
@@ -133,10 +139,11 @@ namespace Eden.Game
                 _cards.CloseWindow();
                 return;
             }
+            uint limit = mode == PlayerCardAction.SelectionMode.Investigate ? 1 : State.DiscardRequired;
             if (_cards.IsOpenFor(mode))
-                _cards.UpdateUsableCards(ids, State.DiscardRequired);
+                _cards.UpdateUsableCards(ids, limit);
             else
-                _cards.OpenWindow(mode, ids, _ => State.PlayerIds, () => CardInputAllowed(mode), State.DiscardRequired);
+                _cards.OpenWindow(mode, ids, _ => State.PlayerIds, () => CardInputAllowed(mode), limit);
         }
 
         private static CardUseData[] ToCardUseData(CardSelectionResult[] cards) => cards.Select(card => new CardUseData
@@ -303,6 +310,9 @@ namespace Eden.Game
             GuardAttackMorningRequest p => CanRespondToGuard && ValidGuard(p),
             DiscardCardRequest p => State.IsMyTurn && ValidDiscard(p.cardInstanceIds),
             EndTurnRequest => State.IsMyTurn && State.DiscardRequired == 0,
+            UsePoliceActiveRequest p => State.Phase == GamePhase.Night && State.Job == PlayerJob.POLICE &&
+                State.NightSubmission == NightSubmission.CardsPending && CanInvestigate(p.targetPlayerId) &&
+                HandInputReady && State.Hand.Any(card => card.CardInstanceId == p.discardCardInstanceId),
             UseNoCardNightRequest => State.Phase == GamePhase.Night && State.NightSubmission == NightSubmission.NoCardPending,
             _ => false,
         };
@@ -655,6 +665,7 @@ namespace Eden.Game
             const GameChange windowChanged = GameChange.Turn | GameChange.Phase | GameChange.Cycle | GameChange.Session;
             if ((changes & windowChanged) != 0)
             {
+                _investigating = false;
                 _morningHealSnapshots.Clear();
                 if (_cards != null) _cards.CloseWindow();
             }
