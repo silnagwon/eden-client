@@ -1598,14 +1598,6 @@ MonoBehaviour:
   _lootCardParent: {fileID: 7980803085383177564}
   _lootCardInstanceId: 1005
   _lootStartButton: {fileID: 3552882596297899463}
-  _lookupDelayMs: 0
-  _lootOptions:
-  - PlayerId: 101
-    CardIds: 0b10000025100000u
-  - PlayerId: 202
-    CardIds: 092000003720000065200000u
-  - PlayerId: 303
-    CardIds: 5f240000u
 --- !u!1 &8342034617490934352
 GameObject:
   m_ObjectHideFlags: 0

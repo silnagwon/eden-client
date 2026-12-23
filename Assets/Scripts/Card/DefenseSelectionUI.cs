@@ -35,7 +35,7 @@ public sealed class DefenseSelectionUI : MonoBehaviour
         }
     }
 
-    internal async Task ShowAsync(DefenseCard owner, CancellationToken cancellationToken)
+    internal async Task<bool> ShowAsync(DefenseCard owner, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!isActiveAndEnabled || _panel == null || _panel.transform == transform ||
@@ -45,7 +45,7 @@ public sealed class DefenseSelectionUI : MonoBehaviour
             !_cancelButton.transform.IsChildOf(_panel.transform) || !_border.transform.IsChildOf(_panel.transform))
             throw new InvalidOperationException("방어 선택 UI의 패널, 방어 버튼, 취소 버튼과 테두리를 확인하세요.");
 
-        _input.Acquire(owner, this, _cancelButton);
+        _input.Acquire(owner, this, _cancelButton, Decline);
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending = pending;
         // 외부 취소 콜백은 Unity 오브젝트에 접근하지 않습니다.
@@ -61,13 +61,15 @@ public sealed class DefenseSelectionUI : MonoBehaviour
 
         _confirmButton.onClick.AddListener(Confirm);
         _animation = StartCoroutine(ShowAndPulse());
-        await pending.Task;
+        bool confirmed = await pending.Task;
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsReady)
             throw new OperationCanceledException();
+        return confirmed;
     }
 
     private void Confirm() => _pending?.TrySetResult(true);
+    private void Decline() => _pending?.TrySetResult(false);
 
     private IEnumerator ShowAndPulse()
     {

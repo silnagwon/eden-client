@@ -4,17 +4,17 @@ public sealed class CardSelectionResult
     public CardType CardType { get; }
     public uint CardInstanceId { get; }
     public uint? TargetPlayerId { get; }
-    public uint? TargetCardInstanceId { get; }
+    public bool? UseDefense { get; }
 
     public CardSelectionResult(
         CardType cardType,
         uint cardInstanceId,
         uint? targetPlayerId = null,
-        uint? targetCardInstanceId = null)
+        bool? useDefense = null)
     {
         CardType = cardType;
         CardInstanceId = cardInstanceId;
         TargetPlayerId = targetPlayerId;
-        TargetCardInstanceId = targetCardInstanceId;
+        UseDefense = useDefense;
     }
 }

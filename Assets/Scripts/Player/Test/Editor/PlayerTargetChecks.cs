@@ -73,7 +73,7 @@ public static class PlayerTargetChecks
             var loot = root.GetComponentInChildren<LootCard>();
             Button[] Buttons<T>() where T : SelectionButtonList =>
                 root.GetComponentsInChildren<T>().SelectMany(s => s.GetComponentsInChildren<Button>())
-                    .Where(b => b.name == "PlayerButton(Clone)" || b.name == "CardBack(Clone)").ToArray();
+                    .Where(b => b.name == "PlayerButton(Clone)").ToArray();
             Task<CardSelectionResult> Select(Card card, params uint[] ids) =>
                 PlayerTargetSelection.SelectAsync(card, players, ids, timeout.Token);
 
@@ -82,8 +82,9 @@ public static class PlayerTargetChecks
             var result = await attackTask;
             Require(result.TargetPlayerId == 0 && result.CardInstanceId == attack.CardInstanceId, "공격 ID 구분");
             var healTask = Select(heal, 404, uint.MaxValue);
-            Buttons<PlayerSelector>().Single().onClick.Invoke();
-            Require((await healTask).TargetPlayerId == uint.MaxValue, "회복 본인 제외");
+            Require(Buttons<PlayerSelector>().Length == 2, "회복 후보에 자신 포함");
+            Buttons<PlayerSelector>()[0].onClick.Invoke();
+            Require((await healTask).TargetPlayerId == 404, "회복 본인 선택");
 
             var pending = Select(attack, 0);
             Buttons<PlayerSelector>().Single().onClick.Invoke();
@@ -97,29 +98,16 @@ public static class PlayerTargetChecks
             await RequireInvalidated(pending);
             Require(!attack.IsSelecting && Buttons<PlayerSelector>().Length == 0, "무효화 후 입력 정리");
 
-            uint? requested = null;
-            var lootTask = PlayerTargetSelection.SelectAsync(loot, players, new uint[] { 0, uint.MaxValue },
-                timeout.Token, (id, token) =>
-                {
-                    requested = id;
-                    return Task.FromResult(new LootCardOptions(id, new uint[] { 77 }));
-                });
+            var lootTask = Select(loot, 404, 0, uint.MaxValue);
             Buttons<PlayerSelector>().Single().onClick.Invoke();
-            while (!lootTask.IsCompleted && Buttons<TargetCardSelector>().Length == 0)
-                await Awaitable.NextFrameAsync(timeout.Token);
-            Require(requested == max.PlayerId, "약탈 조회 대상");
-            Buttons<TargetCardSelector>().Single().onClick.Invoke();
             var lootResult = await lootTask;
-            Require(lootResult.TargetPlayerId == max.PlayerId && lootResult.TargetCardInstanceId == 77, "약탈 결과");
+            Require(lootResult.TargetPlayerId == max.PlayerId && lootResult.CardInstanceId == loot.CardInstanceId,
+                "약탈 플레이어 한 번 선택으로 결과 반환");
 
-            pending = PlayerTargetSelection.SelectAsync(loot, players, new uint[] { 101, 202 },
-                timeout.Token, (id, token) => Task.FromResult(new LootCardOptions(id, new uint[] { 78 })));
-            Buttons<PlayerSelector>()[0].onClick.Invoke();
-            while (!pending.IsCompleted && Buttons<TargetCardSelector>().Length == 0)
-                await Awaitable.NextFrameAsync(timeout.Token);
+            pending = Select(loot, 101, 202);
             Require(players.Unregister(101), "약탈 대상 퇴장");
             await RequireInvalidated(pending);
-            Require(!loot.IsSelecting && Buttons<TargetCardSelector>().Length == 0, "약탈 입력 정리");
+            Require(!loot.IsSelecting && Buttons<PlayerSelector>().Length == 0, "약탈 입력 정리");
 
             pending = Select(heal, max.PlayerId);
             Object.Destroy(max.gameObject);

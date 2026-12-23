@@ -1,74 +1,45 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Eden.Network;
+using Eden.Network.Protocol;
 
+/// <summary>검증된 카드 및 턴 요청을 기존 네트워크 송신 경로로 전달합니다.</summary>
 public sealed class CardRequestSender : ICardRequestSender
 {
-    // 공유 패킷 확정 후 이 함수에서 종류와 상황에 맞게 변환하고 공통 전송 함수를 호출합니다.
-    // 두 인자는 클라이언트 데이터이며 그대로 직렬화하거나 서버 식별값으로 사용하지 않습니다.
-    public delegate Task<bool> SendPacketAsync(
-        CardSelectionResult selection, DefenseCard.Timing? defenseTiming, CancellationToken cancellationToken);
+    private readonly Func<IRequest, Task> _sendPacket;
 
-    private readonly SendPacketAsync _sendPacket;
-
-    public CardRequestSender(SendPacketAsync sendPacket = null)
+    public CardRequestSender(NetworkManager network)
     {
-        _sendPacket = sendPacket;
+        if (network == null) throw new ArgumentNullException(nameof(network));
+        _sendPacket = network.SendAsync;
     }
 
-    public async Task<CardSendResult> SendAsync(
-        CardSelectionResult selection,
-        uint expectedCardInstanceId,
-        DefenseCard.Timing? defenseTiming = null,
-        CancellationToken cancellationToken = default)
+    public CardRequestSender(Func<IRequest, Task> sendPacket)
+    {
+        _sendPacket = sendPacket ?? throw new ArgumentNullException(nameof(sendPacket));
+    }
+
+    public async Task<CardSendResult> SendAsync(IRequest request, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
             return new CardSendResult(CardSendStatus.Canceled);
-        if (selection == null || selection.CardInstanceId != expectedCardInstanceId ||
-            !HasValidTargets(selection, defenseTiming))
+        if (request == null)
             return new CardSendResult(CardSendStatus.InvalidRequest);
-        if (_sendPacket == null)
-            return new CardSendResult(CardSendStatus.NotConfigured);
 
         try
         {
-            bool sent = await _sendPacket(selection, defenseTiming, cancellationToken);
-            // 전송이 완료된 뒤의 취소로 이미 보낸 요청의 결과를 바꾸지 않습니다.
-            return new CardSendResult(sent ? CardSendStatus.Sent : CardSendStatus.Failed);
+            // 큐에 들어간 프레임은 취소 토큰으로 되돌릴 수 없습니다. 실제 쓰기 결과를 기다립니다.
+            await _sendPacket(request);
+            return new CardSendResult(CardSendStatus.Sent);
         }
         catch (OperationCanceledException)
         {
             return new CardSendResult(CardSendStatus.Canceled);
         }
-        catch (Exception exception)
+        catch (Exception error)
         {
-            return new CardSendResult(CardSendStatus.Failed, exception);
-        }
-    }
-
-    private static bool HasValidTargets(CardSelectionResult selection, DefenseCard.Timing? defenseTiming)
-    {
-        if (selection.CardType != CardType.Defense && defenseTiming.HasValue)
-            return false;
-
-        // ID 0도 유효합니다. 후보 자격이나 실제 카드 소유 여부는 검사하지 않습니다.
-        bool player = selection.TargetPlayerId.HasValue;
-        bool card = selection.TargetCardInstanceId.HasValue;
-        switch (selection.CardType)
-        {
-            case CardType.Attack:
-            case CardType.Heal:
-                return player && !card;
-            case CardType.Supply:
-                return !player && !card;
-            case CardType.Defense:
-                return !player && !card &&
-                       (defenseTiming == DefenseCard.Timing.MorningReaction ||
-                        defenseTiming == DefenseCard.Timing.NightSubmission);
-            case CardType.Loot:
-                return player && card;
-            default:
-                return false;
+            return new CardSendResult(CardSendStatus.Failed, error);
         }
     }
 }

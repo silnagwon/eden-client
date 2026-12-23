@@ -12,6 +12,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 public static class FlowPlayChecks
 {
@@ -103,8 +104,11 @@ public static class FlowPlayChecks
                 members = new[]{ new RoomMemberInfo {playerId=0, nickname=nickname,colorId=4,faceId=5},
                     new RoomMemberInfo {playerId=2, nickname="B",isReady=playing} } });
             byte[] Start() => Frame(3101,new GameStartedNotification {roomId=7, playerIds=ids});
-            byte[] Hand(params uint[] cards) => Frame(3109,new HandUpdatedNotification {
-                cards=cards.Select(i => new HandCard {cardInstanceId=i,cardId=CardId.HealCard}).ToArray()});
+            byte[] HandSnapshot(params (uint Id, CardId Type)[] cards) => Frame(3109, new HandUpdatedNotification
+            {
+                cards = cards.Select(card => new HandCard { cardInstanceId = card.Id, cardId = card.Type }).ToArray()
+            });
+            byte[] Hand(params uint[] cards) => HandSnapshot(cards.Select(id => (id, CardId.HealCard)).ToArray());
             byte[] Job(uint round, PlayerJob job = PlayerJob.MAFIA) => Frame(3108,new JobAssignedNotification {
                 round=round, job=job, mafiaPlayerIds=job == PlayerJob.MAFIA ? new uint[]{0,2} : Array.Empty<uint>()});
             byte[] Morning(uint round, uint cycle=1) => Frame(3112,new MorningStartedNotification {round=round,cycle=cycle,turnOrder=ids});
@@ -206,12 +210,28 @@ public static class FlowPlayChecks
             await Task.Yield();
             Check(SceneManager.GetActiveScene().name=="GameScene" && registry.TryGetLocalPlayer(out same) &&
                 same==local && local.CompletedQuest == flow.State.CompletedQuest && local.CompletedQuest.HasValue &&
-                UnityEngine.Object.FindObjectsByType<PlayerRegistry>().Length == 1, "GameScene sees latest personal quest");
+                GameFlowController.Instance.GetComponent<PlayerRegistry>() == registry,
+                "GameScene sees latest personal quest from the persistent registry");
+            var visuals = UnityEngine.Object.FindAnyObjectByType<DayNightVisualController>();
+            float Vignette() => GameObject.Find("Vignette").GetComponent<Image>().color.a;
+            Check(visuals && !visuals.IsTransitioning && Mathf.Approximately(Vignette(), .4f),
+                "scene entry during night immediately applies the latest phase");
+            visuals.ApplyMorning();
+            visuals.TransitionToMorning();
+            Check(!visuals.IsTransitioning && Mathf.Approximately(Vignette(), .4f) && flow.State.Phase == GamePhase.Night,
+                "offline preview cannot override a live night");
+            var handView = UnityEngine.Object.FindFirstObjectByType<PlayerHandView>();
+            var localHand = local.GetComponent<PlayerHandManager>();
+            Check(localHand.IsInitialized && localHand.PlayerHands.Select(card => card.CardInstanceId).SequenceEqual(new uint[] { 0, 2 }) &&
+                handView.PlayerHand.SequenceEqual(localHand.PlayerHands), "hand received before scene initialization is applied on scene entry");
+            var earlyCard = localHand.PlayerHands[0];
             var back = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
             await Wait(() => back.isDone);
             await Task.Yield();
             Check(UnityEngine.Object.FindObjectsByType<PlayerRegistry>().Length==1 &&
                 registry.TryGetLocalPlayer(out same) && same==local, "ServerScene reload keeps a single mapping");
+            Check(earlyCard == null && !localHand.IsInitialized && localHand.PlayerHands.Count == 0 && flow.State.Hand.Count == 2,
+                "scene unload releases hand objects and keeps the server snapshot");
             Check(flow == GameFlowController.Instance && UnityEngine.Object.FindObjectsByType<GameFlowController>().Length==1 &&
                 net.IsConnected && flow.State.CompletedQuest.Value.BonusScore==3 && flow.State.Scores.Count==0,
                 "persistent controller, quest completion does not add score");
@@ -351,35 +371,108 @@ public static class FlowPlayChecks
             Check(Count(GameChange.MorningStarted)==mornings+1 && flow.State.TurnOrder.SequenceEqual(ids) &&
                 !flow.State.TurnPlayerId.HasValue && flow.State.SecondsLeft==0 && !await flow.TryEndTurnAsync(),
                 "morning waits for explicit turn");
-            await Send(Turn(0,13));
+            byte[] SupplyHand(params uint[] cards) => HandSnapshot(cards.Select(id => (id, CardId.DistributionCard)).ToArray());
+            await Send(Turn(0,13), SupplyHand(71));
             var turnTime = flow.State.StartedAt;
             var gameplay = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Scenes/GameScene.unity",
                 new LoadSceneParameters(LoadSceneMode.Single));
             await Wait(() => gameplay.isDone);
+            Check(!visuals, "old scene released its visual controller");
+            visuals = UnityEngine.Object.FindAnyObjectByType<DayNightVisualController>();
+            Check(visuals && !visuals.IsTransitioning && Mathf.Approximately(Vignette(), .25f),
+                "morning re-entry restores the current view without replaying a transition");
             Check(flow.State.StartedAt==turnTime && flow.State.IsMyTurn && flow.RemainingSeconds>0 &&
                 flow.RemainingSeconds<13 && flow.CanEndTurn, "turn clock survives scene transition");
             var action = doctor.GetComponent<PlayerCardAction>();
             var hand = doctor.GetComponent<PlayerHandManager>();
-            var spawner = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Card/Test/CardTestSpawner.prefab");
-            var factory = UnityEngine.Object.Instantiate(spawner.GetComponentInChildren<CardFactory>(true),doctor.transform);
-            var handRoot = new GameObject("TestHand",typeof(RectTransform)).transform;
-            handRoot.SetParent(doctor.transform,false);
-            hand.Initialize(factory,handRoot);
-            hand.AddCard(CardType.Supply,71);
-            hand.AddCard(CardType.Supply,72);
-            await Send(Frame(3109,new HandUpdatedNotification {cards=new[]{
-                new HandCard {cardInstanceId=71,cardId=CardId.DistributionCard}}}));
-            var sending = new TaskCompletionSource<bool>();
-            action.Initialize(registry,hand,new CardRequestSender((_,_,_) => sending.Task));
-            Check(action.IsWindowOpen && await action.TryUseCardAsync(72)==null,
+            var original = hand.PlayerHands.Single();
+            Check(registry.TryGetPlayer(2, out same) && !same.GetComponent<PlayerHandManager>().IsInitialized &&
+                same.PlayerHands.Count == 0, "hand snapshot does not create a remote player's cards");
+            Check(action.IsWindowOpen && await action.TrySelectCardAsync(72) == null,
                 "late card initialization opens only server hand IDs");
-            var cardSend = action.TryUseCardAsync(71);
-            await Wait(() => action.IsSending);
-            Check(!flow.CanEndTurn && !await flow.TryEndTurnAsync(), "card send excludes end turn");
-            sending.SetResult(true);
-            Check((await cardSend)?.Status==CardSendStatus.Sent && flow.CanEndTurn, "card send released");
-            await Send(Hand(71,72));
-            Check(action.IsWindowOpen, "updated hand grants a new opportunity");
+            Check((await action.TrySelectCardAsync(71))?.CardInstanceId == 71 && await action.TrySelectCardAsync(71) == null &&
+                flow.CanEndTurn && peer.Available == 0, "card choice is staged without sending and rejects duplicate IDs");
+            await Send(SupplyHand(71,72));
+            var drawn = hand.PlayerHands[1];
+            Check(action.IsWindowOpen && action.Selections.Count == 1 && hand.PlayerHands[0] == original && drawn.CardInstanceId == 72,
+                "draw keeps existing card and creates only the new instance");
+            int handChanges = Count(GameChange.Hand);
+            await Send(SupplyHand(71,72));
+            Check(hand.PlayerHands[0] == original && hand.PlayerHands[1] == drawn && Count(GameChange.Hand) == handChanges,
+                "repeated snapshot keeps the same objects without a hand change");
+
+            foreach (var bad in new[] { SupplyHand(71,71), HandSnapshot((71, (CardId)99)), Hand(71) })
+            {
+                await Send(bad);
+                Check(hand.PlayerHands.Count == 2 && hand.PlayerHands[0] == original && hand.PlayerHands[1] == drawn &&
+                    flow.State.Hand.Count == 2 && !action.IsWindowOpen && action.Selections.Count == 0,
+                    "invalid snapshot preserves the hand and clears selections");
+                await Send(SupplyHand(71,72));
+                Check(action.IsWindowOpen && hand.PlayerHands[0] == original && hand.PlayerHands[1] == drawn,
+                    "valid snapshot restores input without recreating retained cards");
+            }
+
+            var sceneFactory = UnityEngine.Object.FindFirstObjectByType<CardFactory>();
+            var prefabsField = typeof(CardFactory).GetField("_prefabs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var prefabs = (Array)prefabsField.GetValue(sceneFactory);
+            var configured = (Array)prefabs.Clone();
+            var defense = prefabs.GetValue((int)CardType.Defense);
+            defense.GetType().GetField("Prefab").SetValue(defense, null);
+            prefabs.SetValue(defense, (int)CardType.Defense);
+            var nextHand = HandSnapshot((71, CardId.DistributionCard), (73, CardId.AttackCard), (74, CardId.DefenseCard), (75, CardId.HealCard));
+            try
+            {
+                await Send(nextHand);
+                Check(hand.PlayerHands.Count == 2 && hand.PlayerHands[0] == original && hand.PlayerHands[1] == drawn &&
+                    !hand.TryGetCard(73, out _) && !action.IsWindowOpen, "failed card creation rolls back staged additions and retains old cards");
+            }
+            finally { prefabsField.SetValue(sceneFactory, configured); }
+            await Send(nextHand);
+            Check(hand.PlayerHands.Count == 4 && hand.PlayerHands[0] == original && action.IsWindowOpen &&
+                (drawn == null || !drawn.gameObject.activeSelf), "same snapshot retries failed rendering and removes missing card on success");
+
+            var attack = hand.PlayerHands[1];
+            var attackUI = UnityEngine.Object.FindFirstObjectByType<AttackSelectionUI>();
+            var targeting = action.TrySelectCardAsync(73);
+            attackUI.GetComponentsInChildren<Button>().Single(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            Check((await targeting)?.TargetPlayerId == 2 && await action.TrySelectCardAsync(73) == null &&
+                flow.TryPrepareMorningCardUse(out var attackUse) &&
+                attackUse.cardDatas.Single() is { cardInstanceId: 73, targetPlayerId: 2 } &&
+                action.RemoveSelection(73) && peer.Available == 0,
+                "scene attack selects the opponent once and prepares the request without applying damage");
+            var healUI = UnityEngine.Object.FindFirstObjectByType<HealSelectionUI>();
+            Check(await action.TrySelectCardAsync(71) != null, "morning supply staged");
+            var healing = action.TrySelectCardAsync(75);
+            healUI.GetComponentsInChildren<UnityEngine.UI.Button>().First(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            Check((await healing)?.TargetPlayerId == 0 && flow.TryPrepareMorningCardUse(out var morningUse) &&
+                action.Selections[0].TargetPlayerId == null && morningUse.cardDatas.Length == 2 &&
+                morningUse.cardDatas[0] is { cardInstanceId: 71, targetPlayerId: 0 } &&
+                morningUse.cardDatas[1] is { cardInstanceId: 75, targetPlayerId: 0 } &&
+                peer.Available == 0, "morning payload preserves order and maps absent target at the wire boundary");
+
+            var selecting = action.TrySelectCardAsync(73);
+            await Wait(() => attack.IsSelecting || selecting.IsCompleted);
+            if (selecting.IsFaulted) await selecting;
+            Check(attack.IsSelecting && !selecting.IsCompleted && !flow.TryPrepareMorningCardUse(out _) && !flow.CanEndTurn,
+                "pending target selection prevents submission and end turn");
+            await Send(SupplyHand(71,72));
+            await Wait(() => selecting.IsCompleted);
+            Check(selecting.IsCanceled && !hand.TryGetCard(73, out _) && hand.PlayerHands[0] == original &&
+                action.Selections.Count == 1 && action.Selections[0].CardInstanceId == 71 &&
+                peer.Available == 0, "removing a selected card cancels selection without sending");
+            var senderField = typeof(GameFlowController).GetField("_requestSender",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var realSender = senderField.GetValue(flow);
+            try
+            {
+                senderField.SetValue(flow, new CardRequestSender(_ => Task.FromException(new System.IO.IOException("test write failure"))));
+                Check((await flow.TrySendMorningCardsAsync(new System.Threading.CancellationToken(true))).Status == CardSendStatus.Canceled &&
+                    action.Selections.Count == 1 && !flow.State.IsRequestPending, "cancel before queue preserves the staged selection");
+                Check((await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.Failed && !flow.State.IsRequestPending &&
+                    !flow.State.IsEndingTurn && hand.PlayerHands.Count == 2 && peer.Available == 0,
+                    "write failure releases reservation without changing the hand or retransmitting");
+            }
+            finally { senderField.SetValue(flow, realSender); }
             void StopBeforeWrite(GameChange flags, GameState state)
             {
                 if (state.IsEndingTurn) flow.enabled = false;
@@ -400,24 +493,64 @@ public static class FlowPlayChecks
                 "heartbeat and duplicate turn cannot acknowledge end turn");
             await Send(Frame(3110,new DiscardRequiredNotification{count=2}));
             Check(flow.CanDiscard && !flow.CanAct && !flow.CanEndTurn && !flow.State.IsRequestPending &&
-                flow.State.IsEndingTurn && !action.IsWindowOpen && flow.TryBeginRequest(out _,true),
-                "discard only after end turn");
+                flow.State.IsEndingTurn && action.IsWindowOpen, "discard window opens from server prompt");
+            foreach (var badDiscard in new[] { Array.Empty<uint>(), new uint[] { 71, 71 }, new uint[] { 999 }, new uint[] { 71, 72, 73 } })
+                Check((await flow.TrySendDiscardAsync(badDiscard)).Status == CardSendStatus.InvalidRequest &&
+                    !flow.State.IsRequestPending && peer.Available == 0, "invalid discard stays off the wire");
+            Check(action.ToggleDiscardSelection(72) && (await flow.TrySendDiscardAsync()).Status == CardSendStatus.Sent &&
+                (await flow.TrySendDiscardAsync(new uint[] { 71 })).Status == CardSendStatus.InvalidRequest &&
+                hand.PlayerHands.Count == 2, "discard transmits once and awaits server hand");
+            await ExpectFrame(Frame(1106, new DiscardCardRequest { cardInstanceIds = new uint[] { 72 } }), "discard 72");
             await Send(Frame(3110,new DiscardRequiredNotification{count=2}));
             Check(flow.State.IsRequestPending,"duplicate discard prompt preserves current request");
-            await Send(Hand(71));
-            Check(flow.State.DiscardRequired==1 && flow.CanDiscard && !flow.CanEndTurn &&
-                flow.State.StartedAt==turnTime && flow.TryBeginRequest(out _,true), "partial discard retains turn clock");
+            await Send(SupplyHand(71));
+            Check(flow.State.DiscardRequired==1 && flow.CanDiscard && !flow.CanEndTurn && hand.PlayerHands.Count == 1 &&
+                flow.State.StartedAt==turnTime && (await flow.TrySendDiscardAsync(new uint[] { 71 })).Status == CardSendStatus.Sent,
+                "partial discard retains turn clock and enables the remaining discard");
+            await ExpectFrame(Frame(1106, new DiscardCardRequest { cardInstanceIds = new uint[] { 71 } }), "discard 71");
             await Send(Hand());
             Check(flow.State.DiscardRequired==0 && !flow.CanDiscard && !flow.CanAct &&
-                !await flow.TryEndTurnAsync() && !action.IsWindowOpen,"last discard waits for server turn");
+                !await flow.TryEndTurnAsync() && !action.IsWindowOpen && hand.PlayerHands.Count == 0,
+                "empty server snapshot clears hand and last discard waits for server turn");
             await Send(Turn(2,7),Frame(3110,new DiscardRequiredNotification{count=1}));
             Check(flow.State.TurnPlayerId==2 && flow.State.TimeLimitSeconds==7 && flow.State.StartedAt!=turnTime &&
                 flow.State.SecondsLeft==7 && !flow.State.IsEndingTurn && !flow.CanAct && !flow.CanDiscard &&
-                !await flow.TryEndTurnAsync() && !action.IsWindowOpen && peer.Available==0, "opponent timer and input");
-            await Send(Night(8),Morning(8,2),Turn(0,2),Hand(71));
+                !await flow.TryEndTurnAsync() && !action.IsWindowOpen && !flow.TryPrepareMorningCardUse(out _) &&
+                peer.Available==0, "opponent timer and card input");
+            byte[] MorningUse(uint owner, CardId card, uint target, uint hp) => Frame(3115,
+                new MorningCardUsedNotification { playerId = owner, cardId = card, targetPlayerId = target, targetHp = hp });
+            byte[] MorningAttack(uint owner, uint target, bool blocked, uint hp) => Frame(3116,
+                new MorningAttackResultNotification { attackerId = owner, targetPlayerId = target, blocked = blocked, targetHp = hp });
+            byte[] GuardGuide() => Frame(3114, new AttackGuardGuideNotification());
+            Button DefenseButton(string name) => UnityEngine.Object.FindObjectsByType<DefenseSelectionUI>(FindObjectsSortMode.None)
+                .SelectMany(ui => ui.GetComponentsInChildren<Button>()).Single(button => button.name == name);
+            await Send(MorningUse(2, CardId.HealCard, 0, 2), MorningUse(2, CardId.HealCard, 0, 3),
+                MorningUse(2, CardId.HealCard, 0, 2), HandSnapshot((70, CardId.DefenseCard)));
+            Check(doctor.PayerHp == 3 && !doctor.IsFainted && flow.State.TryGetHp(0, out uint hp) && hp == 3,
+                "morning healing applies absolute HP and ignores a repeated earlier heal");
+            Check((await flow.TrySendMorningGuardAsync(false, null)).Status == CardSendStatus.InvalidRequest,
+                "guard request needs a server guide");
+            await Send(MorningUse(2, CardId.AttackCard, 0, 3), GuardGuide());
+            var guardDeadline = flow.State.GuardResponseDeadline;
+            double pausedTurn = flow.RemainingSeconds;
+            await Send(GuardGuide());
+            Check(doctor.PayerHp == 3 && action.IsWindowOpen && flow.State.GuardResponseDeadline == guardDeadline &&
+                flow.RemainingSeconds == pausedTurn && (await flow.TrySendMorningGuardAsync(true, 71)).Status == CardSendStatus.InvalidRequest,
+                "attack announcement pauses the turn, repeated guide retains deadline, unowned defense is rejected");
+            var declining = action.TrySelectCardAsync(70);
+            DefenseButton("Cancel").onClick.Invoke();
+            Check((await declining)?.UseDefense == false && (await flow.TrySendMorningGuardAsync(false, null)).Status == CardSendStatus.InvalidRequest,
+                "defense panel decline sends once");
+            await ExpectFrame(Frame(1102, new GuardAttackMorningRequest { useDefense = false }), "guard decline");
+            await Send(MorningAttack(2, 0, false, 2), MorningAttack(2, 0, false, 1));
+            Check(doctor.PayerHp == 2 && !doctor.IsFainted && flow.State.MorningAttack is { Blocked: false, TargetHp: 2 } &&
+                flow.State.GuardResponseDeadline == null && !flow.State.IsRequestPending && hand.TryGetCard(70, out _),
+                "unblocked result updates HP once, clears response and retains unused defense card");
+            await Send(Night(8),Morning(8,2),Turn(0,2),SupplyHand(71));
             Check(action.IsWindowOpen && Count(GameChange.MorningEnded)==evenings+1 &&
                 Count(GameChange.MorningStarted)==mornings+2,"night closes morning and next day opens once");
             var timed = flow.State.StartedAt;
+            Check(await action.TrySelectCardAsync(71) != null, "card staged before deadline");
             Time.timeScale = 0;
             await Wait(() => flow.State.SecondsLeft==0);
             Time.timeScale = 1;
@@ -425,35 +558,105 @@ public static class FlowPlayChecks
                 .Select(x => x.State.SecondsLeft);
             Check(ticks.SequenceEqual(new uint[]{2,1,0}) && flow.State.IsMyTurn && flow.RemainingSeconds==0 &&
                 flow.State.Phase==GamePhase.Morning && !action.IsWindowOpen && !flow.CanAct &&
-                !await flow.TryEndTurnAsync() && peer.Available==0,"unscaled countdown expires without advancing or sending");
-            await Send(Night(8,2),Morning(8,3),Turn(0,9),Hand(71));
+                action.Selections.Count == 0 && !await flow.TryEndTurnAsync() && peer.Available==0,
+                "unscaled countdown clears staged cards without advancing or sending");
+            await Send(Night(8,2),Morning(8,3),Turn(0,9),SupplyHand(71));
             Check(await flow.TryEndTurnAsync(), "new turn permits another end request");
             await ExpectEndTurn();
-            await Send(Night(8,3));
+            await Send(Night(8,3), HandSnapshot((71, CardId.DistributionCard), (uint.MaxValue, CardId.DefenseCard)));
+            Check(visuals.IsTransitioning, "night starts a visual transition while the hand is updated");
             Check(!flow.State.IsEndingTurn && !flow.State.IsRequestPending && !flow.State.IsMyTurn &&
-                !action.IsWindowOpen && !await flow.TryEndTurnAsync() && flow.State.TimeLimitSeconds==15 &&
+                action.IsWindowOpen && !await flow.TryEndTurnAsync() && flow.State.TimeLimitSeconds==15 &&
                 flow.CanSubmitNight && flow.State.TurnOrder.Count==0 && !flow.State.TurnPlayerId.HasValue,
                 "night replaces turn clock and releases pending end request");
-            Check(flow.TryBeginNightCardSubmission(out var cardTicket) &&
+            ulong cardTicket = 0;
+            Check(await action.TrySelectCardAsync(71) != null && await action.TrySelectCardAsync(uint.MaxValue) != null &&
+                !flow.TryPrepareNightCardSubmission(out _, out _) && action.RemoveSelection(71) &&
+                flow.TryPrepareNightCardSubmission(out var nightUse, out cardTicket) &&
+                nightUse.cardDatas.Length == 1 && nightUse.cardDatas[0] is { cardInstanceId: uint.MaxValue, targetPlayerId: 0 } &&
                 flow.State.NightSubmission==NightSubmission.CardsPending && !flow.CanSubmitNight &&
-                !await flow.TryUseNoCardNightAsync() && !flow.TryBeginNightCardSubmission(out _),
-                "night card reservation blocks both submission paths");
+                !await flow.TryUseNoCardNightAsync() && !flow.TryPrepareNightCardSubmission(out _, out _) && peer.Available == 0,
+                "night payload reserves submission and blocks duplicate cards and pass without writing a request");
             flow.FinishRequest(cardTicket);
-            Check(flow.State.NightSubmission==NightSubmission.None && flow.CanSubmitNight && !action.IsWindowOpen,
-                "aborted card submission releases only night input");
-            Check(await flow.TryUseNoCardNightAsync(),"no-card request before settlement");
-            await ExpectNoCard();
-            await Send(Settlement(),Job(9),Morning(9),Turn(0,9),Hand(71));
+            Check(await action.TrySelectCardAsync(uint.MaxValue) != null &&
+                (await flow.TrySendNightCardsAsync()).Status == CardSendStatus.Sent && hand.PlayerHands.Count == 2,
+                "night wire send uses one selected card and waits for the server snapshot");
+            await ExpectFrame(Frame(1104, new UseCardNightRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue } } }), "night cards");
+            await Send(Night(8,3), SupplyHand(71));
+            Check(flow.State.NightSubmission == NightSubmission.CardsPending && !action.IsWindowOpen &&
+                !await flow.TryUseNoCardNightAsync(), "night submission stays reserved across snapshots and repeated phase packets");
+            byte[] NightCards(uint round, uint cycle, uint ownHp) => Frame(3120, new NightResultNotification
+            {
+                round = round, cycle = cycle, hps = new[] { new PlayerHp { playerId = 0, hp = ownHp }, new PlayerHp { playerId = 2, hp = 3 } },
+                effects = new[] { new NightEffect { type = NightEffectType.Looted, targetPlayerId = 2 } },
+                faintedPlayerIds = ownHp == 0 ? new uint[] { 0 } : Array.Empty<uint>(),
+            });
+            byte[] RoundHealth(uint round) => Frame(3122, new RoundStartedNotification
+            {
+                round = round, hps = new[] { new PlayerHp { playerId = 0, hp = 4 }, new PlayerHp { playerId = 2, hp = 5 } }
+            });
+            var incomplete = Frame(3120, new NightResultNotification
+            {
+                round = 8, cycle = 3, hps = new[] { new PlayerHp { playerId = 2, hp = 0 } },
+                effects = Array.Empty<NightEffect>(), faintedPlayerIds = Array.Empty<uint>()
+            });
+            var hpBefore = flow.State.Health;
+            await Send(incomplete);
+            Check(ReferenceEquals(flow.State.Health, hpBefore) && flow.State.LastNightCards == null,
+                "incomplete night HP snapshot cannot overwrite health or settle the night");
+            await Send(NightCards(8,3,0), NightCards(8,3,5));
+            Check(flow.State.Phase == GamePhase.Night && flow.State.IsRequestPending && !flow.CanSubmitNight && doctor.IsFainted &&
+                !doctor.IsTargetable && doctor.PayerHp == 0 && flow.State.LastNightCards.FaintedPlayerIds.SequenceEqual(new uint[] { 0 }) &&
+                flow.State.LastNightCards.Effects.Single().Type == NightEffectType.Looted && hand.TryGetCard(71, out _) &&
+                same.PlayerHands.Count == 0, "night result updates HP and fainted state once and does not change private hands");
+            await Send(Settlement(),RoundHealth(9),Job(9),Morning(9),Turn(0,9),
+                HandSnapshot((71, CardId.DistributionCard), (76, CardId.LootCard), (77, CardId.DefenseCard)));
+            await Send(RoundHealth(9), NightCards(8,3,0));
+            Check(doctor.PayerHp == 4 && !doctor.IsFainted && doctor.IsTargetable && flow.State.LastNightCards == null,
+                "new round restores HP and ignores duplicate start and stale night result");
             var settled = changes.Last(x => x.Flags.HasFlag(GameChange.RoundResult));
             Check(settled.Flags.HasFlag(GameChange.NightEnded | GameChange.NightSubmissionChanged) &&
                 settled.State.NightSubmission==NightSubmission.None && !settled.State.IsRequestPending &&
                 settled.State.SecondsLeft==0 && !settled.State.StartedAt.HasValue && action.IsWindowOpen,
                 "settlement clears night before next round restores morning action");
-            Check(await flow.TryEndTurnAsync(),"new round end request");
-            await ExpectEndTurn();
+            var lootUI = UnityEngine.Object.FindFirstObjectByType<LootSelectionUI>();
+            Check(await action.TrySelectCardAsync(71) != null, "morning supply selected for wire send");
+            var looting = action.TrySelectCardAsync(76);
+            lootUI.GetComponentsInChildren<UnityEngine.UI.Button>().Single(button => button.name == "PlayerButton(Clone)").onClick.Invoke();
+            Check((await looting)?.TargetPlayerId == 2 && (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.Sent &&
+                (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.InvalidRequest && hand.PlayerHands.Count == 3,
+                "morning batch sends once and keeps the hand until the server updates it");
+            await ExpectFrame(Frame(1101, new UseCardMorningRequest { cardDatas = new[]
+            {
+                new CardUseData { cardInstanceId = 71 }, new CardUseData { cardInstanceId = 76, targetPlayerId = 2 },
+            } }), "morning supply and loot");
+            var postUse = HandSnapshot((77, CardId.DefenseCard), (88, CardId.HealCard), (89, CardId.AttackCard), (90, CardId.LootCard));
+            await Send(postUse);
+            var transferred = hand.PlayerHands[3];
+            await Send(postUse);
+            Check(!hand.TryGetCard(71, out _) && !hand.TryGetCard(76, out _) && hand.PlayerHands.Count == 4 &&
+                hand.TryGetCard(90, out var retainedTransfer) && retainedTransfer == transferred && same.PlayerHands.Count == 0,
+                "server hand applies consumption, supply and transferred ID once without a remote hand");
             await Send(Turn(2,6));
             Check(!flow.State.IsEndingTurn && !flow.State.IsRequestPending && flow.State.TurnPlayerId==2 &&
                 flow.State.TimeLimitSeconds==6 && !action.IsWindowOpen, "next turn releases pending end request");
+            await Send(MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
+            var defending = action.TrySelectCardAsync(77);
+            DefenseButton("Confirm").onClick.Invoke();
+            Check((await defending)?.UseDefense == true && hand.TryGetCard(77, out _) && flow.State.IsRequestPending,
+                "guard acceptance sends the owned defense instance and waits for hand update");
+            await ExpectFrame(Frame(1102, new GuardAttackMorningRequest { useDefense = true, cardInstanceId = 77 }), "guard acceptance");
+            await Send(SupplyHand(71), MorningAttack(2, 0, true, 4));
+            Check(!hand.TryGetCard(77, out _) && flow.State.MorningAttack is { Blocked: true } && doctor.PayerHp == 4 &&
+                !flow.State.IsRequestPending && !action.IsWindowOpen, "server snapshot consumes defense and result records the block");
+            await Send(Night(9), Morning(9,2), Turn(2), HandSnapshot((78, CardId.DefenseCard)),
+                MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
+            var expiring = action.TrySelectCardAsync(78);
+            await Wait(() => expiring.IsCompleted);
+            Check(expiring.IsCanceled && !action.IsWindowOpen && flow.State.GuardSecondsLeft == 0 && doctor.PayerHp == 4 &&
+                peer.Available == 0, "guard expiry closes selection and waits for the server's attack result");
+            await Send(MorningAttack(2, 0, false, 3));
+            Check(doctor.PayerHp == 3 && hand.TryGetCard(78, out _), "timeout result updates HP without consuming defense");
             await Send(Frame(3102,new PlayerEliminatedNotification{playerId=2,reason=EliminateReason.Disconnected}));
             Check(flow.State.Eliminations.Single()==(2u,EliminateReason.Disconnected) &&
                 !registry.TryGetPlayer(2,out _),"disconnect recorded separately");
@@ -463,7 +666,12 @@ public static class FlowPlayChecks
                 flow.State.FinalResult.IsInterrupted && !flow.State.FinalResult.IsSharedWin &&
                 flow.State.FinalResult.TryGetScore(0,out finalScore) && finalScore==12 &&
                 !flow.State.FinalResult.TryGetScore(2,out _) && flow.State.LastRoundResult.Value.Round==8 &&
-                Count(GameChange.MorningEnded)==evenings+4, "interruption closes morning and clears timer");
+                Count(GameChange.MorningEnded)==evenings+5, "interruption closes morning and clears timer");
+            Check(!visuals.IsTransitioning && Mathf.Approximately(Vignette(), .25f),
+                "game end resets the presentation");
+
+            var leaveGameplay = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
+            await Wait(() => leaveGameplay.isDone);
 
             byte[] Assign(QuestType type) => Frame(3105,new QuestAssignedNotification{questType=type});
             byte[] Complete(QuestType type, uint bonus) =>
@@ -551,15 +759,26 @@ public static class FlowPlayChecks
             activeHand.Initialize(selectionRoot.GetComponentInChildren<CardFactory>(true),selectionRoot.transform);
             activeHand.AddCard(CardType.Heal,90);
             var activeAction=actor.GetComponent<PlayerCardAction>();
-            activeAction.Initialize(registry,activeHand,tester.MockSender);
-            var choosing=activeAction.TryUseCardAsync(90);
+            activeAction.OpenWindow(PlayerCardAction.SelectionMode.Morning, new uint[] { 90 }, _ => flow.State.PlayerIds);
+            var choosing=activeAction.TrySelectCardAsync(90);
             Check(activeAction.IsSelecting && !choosing.IsCompleted,"real target selection in progress");
+            await Send(Night(1));
+            await Wait(() => choosing.IsCompleted);
+            Check(choosing.IsCanceled && activeAction.IsWindowOpen && activeAction.Selections.Count == 0,
+                "phase change cancels an in-progress card choice");
+            choosing = activeAction.TrySelectCardAsync(90);
+            await Send(Morning(1,2), Turn(2));
+            await Wait(() => choosing.IsCompleted);
+            Check(choosing.IsCanceled && !activeAction.IsWindowOpen && await activeAction.TrySelectCardAsync(90) == null,
+                "opponent turn cancels selection and closes card input");
+            await Send(Turn(0));
+            choosing = activeAction.TrySelectCardAsync(90);
             int ends=Count(GameChange.GameEnded);
             int returns=Count(GameChange.ReturnedToRoom);
             await Send(End(Array.Empty<uint>(),scores),Room(false),Start(),Room(true),Job(1),Morning(1),Turn(0));
             await Wait(()=>choosing.IsCompleted);
             Check(choosing.IsCanceled && !activeAction.IsWindowOpen && activeHand.PlayerHands.Count==0 &&
-                tester.MockSender.AttemptCount==0 && Count(GameChange.GameEnded)==ends+1 &&
+                peer.Available==0 && Count(GameChange.GameEnded)==ends+1 &&
                 Count(GameChange.ReturnedToRoom)==returns+1,"end cancels selection and clears external hand without sending");
             UnityEngine.Object.Destroy(scope);
             Check(registry.TryGetLocalPlayer(out var replacement) && replacement!=actor &&
@@ -580,7 +799,20 @@ public static class FlowPlayChecks
                 !flow.State.TryGetScore(0,out _) && !flow.State.IsQuestCompleted,"new game clears report history");
             Check(!flow.CanSubmitNight && !await flow.TryUseNoCardNightAsync() &&
                 !flow.TryBeginNightCardSubmission(out _) && peer.Available==0,"morning rejects night requests");
-            await Send(Night(1,1,11));
+            var delayedWrite = new TaskCompletionSource<bool>();
+            senderField.SetValue(flow, new CardRequestSender(_ => delayedWrite.Task));
+            try
+            {
+                var ending = flow.TryEndTurnAsync();
+                Check(!ending.IsCompleted && flow.State.IsRequestPending, "write is in flight before phase change");
+                await Send(Night(1,1,11));
+                Check(flow.TryBeginNightCardSubmission(out var nextTicket), "new phase can reserve while old write is pending");
+                delayedWrite.SetException(new System.IO.IOException("late write failure"));
+                Check(!await ending && flow.State.NightSubmission == NightSubmission.CardsPending && flow.State.IsRequestPending,
+                    "failed old write cannot release the new phase reservation");
+                flow.FinishRequest(nextTicket);
+            }
+            finally { senderField.SetValue(flow, realSender); }
             var firstNight = flow.State;
             Check(firstNight.Phase==GamePhase.Night && firstNight.Round==1 && firstNight.Cycle==1 &&
                 firstNight.TimeLimitSeconds==11 && firstNight.SecondsLeft==11 && flow.CanSubmitNight &&
@@ -641,7 +873,13 @@ public static class FlowPlayChecks
                 "elimination locks local night input without ending the phase");
             await Send(Frame(2004,new ExitRoomResponse{result=Result.Ok}));
             Check(flow.State.RoomId==null && flow.State.PlayerIds.Count==0 && flow.State.LocalPlayerId==0,"room exit");
+            var reconnectScene = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Scenes/GameScene.unity",
+                new LoadSceneParameters(LoadSceneMode.Single));
+            await Wait(() => reconnectScene.isDone);
+            visuals = UnityEngine.Object.FindAnyObjectByType<DayNightVisualController>();
             await Send(Room(false),Start(),Morning(1),Night(1));
+            await Wait(() => Vignette() > .26f);
+            Check(visuals.IsTransitioning, "night is in progress before remote EOF");
             Check(await flow.TryUseNoCardNightAsync(),"no-card request with no cards before remote EOF");
             await ExpectNoCard();
             ends=Count(GameChange.GameEnded);
@@ -652,6 +890,10 @@ public static class FlowPlayChecks
                 registry.GetPlayers().Count==0 && Count(GameChange.NightEnded)==dawns+5 &&
                 Count(GameChange.GameEnded)==ends && Count(GameChange.Disconnected)==1 && flow.State.FinalResult==null,
                 "remote EOF clears night without inventing an interruption result");
+            Check(!visuals.IsTransitioning && Mathf.Approximately(Vignette(), .25f),
+                "remote EOF cancels the presentation before reconnect");
+            var returnScene = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
+            await Wait(() => returnScene.isDone);
             await net.ConnectAsync("127.0.0.1",((IPEndPoint)listener.LocalEndpoint).Port);
             using var lastPeer=await listener.AcceptTcpClientAsync();
             bool closed=false;
@@ -677,6 +919,8 @@ public static class FlowPlayChecks
             Check(true, "existing player target checks");
             await PlayerCardActionChecks.CheckAsync();
             Check(true, "existing player action checks");
+            await CardRequestSenderChecks.CheckAsync();
+            Check(true, "card request validation and nullable values");
             code=0;
         }
         catch(Exception ex) { Debug.LogException(ex); }

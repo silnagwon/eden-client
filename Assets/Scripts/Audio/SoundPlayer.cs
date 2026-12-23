@@ -167,7 +167,7 @@ namespace Eden.Audio
 
             if (target.TryGetComponent<TargetMarker>(out _))
                 id = SoundId.TargetClick;
-            else if (target.TryGetComponent<Card>(out _) || target.GetComponentInParent<TargetCardSelector>() != null)
+            else if (target.TryGetComponent<Card>(out _))
                 id = SoundId.CardClick;
             else
                 return selectable != null;

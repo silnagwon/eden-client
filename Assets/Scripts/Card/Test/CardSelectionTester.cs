@@ -1,10 +1,8 @@
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>테스트용 참가자와 손패를 준비하고 실제 행동 경로의 전송 결과를 Mock으로 확인합니다.</summary>
+/// <summary>테스트용 참가자와 손패로 카드 선택을 확인합니다.</summary>
 public sealed class CardSelectionTester : MonoBehaviour
 {
     [SerializeField] private CardFactory _factory;
@@ -33,33 +31,13 @@ public sealed class CardSelectionTester : MonoBehaviour
     [SerializeField] private Button _defenseStartButton;
     [SerializeField] private Button _nightDefenseStartButton;
 
-    [Serializable]
-    private struct LootTestOptions
-    {
-        public uint PlayerId;
-        public uint[] CardIds;
-    }
-
     [Header("약탈 카드 테스트")]
     [SerializeField] private Transform _lootCardParent;
     [SerializeField] private uint _lootCardInstanceId = 1005;
     [SerializeField] private Button _lootStartButton;
-    [SerializeField, Min(0)] private int _lookupDelayMs;
-    [SerializeField] private LootTestOptions[] _lootOptions =
-    {
-        new() { PlayerId = 101, CardIds = new uint[] { 4107, 4133 } },
-        new() { PlayerId = 202, CardIds = new uint[] { 8201, 8247, 8293 } },
-        new() { PlayerId = 303, CardIds = new uint[] { 9311 } }
-    };
-
-    [Header("Mock 전송 테스트")]
-    [SerializeField] private MockCardRequestSender.Mode _sendMode;
-
-    public MockCardRequestSender MockSender { get; } = new();
     public PlayerRegistry TestPlayers { get; private set; }
     public PlayerCardAction TestAction { get; private set; }
-
-    private CancellationTokenSource _optionsLifetime;
+    private PlayerCardAction.SelectionMode _mode;
 
     private void OnEnable()
     {
@@ -87,7 +65,7 @@ public sealed class CardSelectionTester : MonoBehaviour
         hand.Initialize(_factory, transform);
         TestAction = local.TryGetComponent<PlayerCardAction>(out var action)
             ? action : local.gameObject.AddComponent<PlayerCardAction>();
-        TestAction.Initialize(TestPlayers, hand, MockSender);
+        TestAction.Initialize(TestPlayers, hand);
 
         if (_startButton != null)
             PrepareCard(hand, CardType.Attack, _cardInstanceId, _cardParent);
@@ -159,73 +137,45 @@ public sealed class CardSelectionTester : MonoBehaviour
 
     [ContextMenu("Start Morning Defense")]
     public void StartDefenseSelection() =>
-        StartSelectionAsync(_defenseCardInstanceId, "아침 방어", DefenseCard.Timing.MorningReaction);
+        StartSelectionAsync(_defenseCardInstanceId, "아침 방어", PlayerCardAction.SelectionMode.MorningReaction);
 
     [ContextMenu("Start Night Defense")]
     public void StartNightDefenseSelection() =>
-        StartSelectionAsync(_defenseCardInstanceId, "밤 방어", DefenseCard.Timing.NightSubmission);
+        StartSelectionAsync(_defenseCardInstanceId, "밤 방어", PlayerCardAction.SelectionMode.Night);
 
     [ContextMenu("Start Loot Selection")]
     public void StartLootSelection() => StartSelectionAsync(_lootCardInstanceId, "약탈");
 
-    [ContextMenu("Invalidate Loot Options")]
-    public void InvalidateLootOptions() => _optionsLifetime?.Cancel();
-
-    private async Task<LootCardOptions> GetLootOptionsAsync(uint playerId, CancellationToken token)
-    {
-        if (_lookupDelayMs > 0)
-            await Task.Delay(_lookupDelayMs, token);
-        token.ThrowIfCancellationRequested();
-
-        foreach (var entry in _lootOptions)
-        {
-            if (entry.PlayerId != playerId)
-                continue;
-
-            _optionsLifetime?.Dispose();
-            _optionsLifetime = new CancellationTokenSource();
-            return new LootCardOptions(playerId, entry.CardIds, _optionsLifetime.Token);
-        }
-
-        throw new InvalidOperationException("선택한 플레이어의 테스트 카드 목록이 없습니다.");
-    }
-
-    private async void StartSelectionAsync(uint id, string label, DefenseCard.Timing? timing = null)
+    private async void StartSelectionAsync(uint id, string label,
+        PlayerCardAction.SelectionMode mode = PlayerCardAction.SelectionMode.Morning)
     {
         if (!Application.isPlaying || !isActiveAndEnabled || TestAction == null || TestAction.IsBusy)
             return;
 
         try
         {
-            // 테스트 버튼 한 번이 외부에서 주어지는 제출 기회 한 번에 해당한다.
-            TestAction.OpenWindow(new[] { id }, _ => _playerIds, timing, GetLootOptionsAsync);
-            if (!timing.HasValue && id != _supplyCardInstanceId)
+            if (!TestAction.IsWindowOpen || _mode != mode)
+            {
+                _mode = mode;
+                TestAction.OpenWindow(mode, new[] { _cardInstanceId, _healCardInstanceId, _supplyCardInstanceId,
+                    _defenseCardInstanceId, _lootCardInstanceId }, _ => TestPlayers.GetPlayerIds());
+            }
+            if (mode == PlayerCardAction.SelectionMode.Morning && id != _supplyCardInstanceId)
                 SetStatus($"{label} 대상을 선택하세요");
-            else if (timing == DefenseCard.Timing.MorningReaction)
+            else if (mode == PlayerCardAction.SelectionMode.MorningReaction)
                 SetStatus("방어 카드 사용 여부를 선택하세요");
 
-            MockSender.SendMode = _sendMode;
-            int attempts = MockSender.AttemptCount;
-            var outcome = await TestAction.TryUseCardAsync(id);
-            if (!outcome.HasValue || attempts == MockSender.AttemptCount)
+            var result = await TestAction.TrySelectCardAsync(id);
+            if (result == null)
             {
-                SetStatus($"요청 미전송   /   {outcome?.Status.ToString() ?? "사용 불가"}");
+                SetStatus("카드를 선택할 수 없습니다");
                 return;
             }
 
-            CardSendResult send = outcome.Value;
-            CardSelectionResult result = MockSender.LastSelection;
-            string message = result.CardType == CardType.Supply || result.CardType == CardType.Defense
-                ? $"CardType = {result.CardType}   /   CardInstanceId = {result.CardInstanceId}\n" +
-                  $"TargetPlayerId = {result.TargetPlayerId?.ToString() ?? "null"}   /   " +
-                  $"TargetCardInstanceId = {result.TargetCardInstanceId?.ToString() ?? "null"}"
-                : $"CardInstanceId = {result.CardInstanceId}   /   TargetPlayerId = {result.TargetPlayerId}";
-            if (result.CardType == CardType.Loot)
-                message += "\n약탈 대상 카드 선택 완료";
+            string message = $"{label} 카드 {result.CardInstanceId}, 대상 {result.TargetPlayerId?.ToString() ?? "없음"}\n" +
+                $"선택한 카드 {TestAction.Selections.Count}장";
             SetStatus(message);
-            Debug.Log($"{label} 선택 완료  {message}\nMock 전송 결과 = {send.Status}   /   시도 횟수 = {MockSender.AttemptCount}", this);
-            if (send.Error != null)
-                Debug.LogException(send.Error, this);
+            Debug.Log(message, this);
         }
         catch (PlayerTargetSelection.InvalidatedException exception)
         {
@@ -242,11 +192,6 @@ public sealed class CardSelectionTester : MonoBehaviour
             SetStatus("선택 실패   /   Console을 확인하세요");
             Debug.LogException(exception, this);
         }
-        finally
-        {
-            _optionsLifetime?.Dispose();
-            _optionsLifetime = null;
-        }
     }
 
     [ContextMenu("Cancel Selection")]
@@ -255,6 +200,9 @@ public sealed class CardSelectionTester : MonoBehaviour
         if (TestAction != null)
             TestAction.CancelSelection();
     }
+
+    [ContextMenu("Clear Selected Cards")]
+    public void ClearSelectedCards() => TestAction?.ClearSelections();
 
     private void SetStatus(string message)
     {
@@ -278,7 +226,5 @@ public sealed class CardSelectionTester : MonoBehaviour
             _lootStartButton.onClick.RemoveListener(StartLootSelection);
         if (TestAction != null)
             TestAction.CloseWindow();
-        _optionsLifetime?.Dispose();
-        _optionsLifetime = null;
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
@@ -13,6 +14,7 @@ internal sealed class PlayerSelectionInput
     private GraphicRaycaster _raycaster;
     private BaseInputModule _module;
     private Button _cancelButton;
+    private UnityAction _cancelClick;
 
     private bool HasInput => _canvas != null && _canvas.isActiveAndEnabled &&
         _raycaster != null && _raycaster.isActiveAndEnabled &&
@@ -22,7 +24,7 @@ internal sealed class PlayerSelectionInput
     public bool IsAvailable => HasInput && _cancelButton != null &&
         _cancelButton.isActiveAndEnabled && _cancelButton.IsInteractable();
 
-    public void Acquire(Card owner, Component view, Button cancelButton)
+    public void Acquire(Card owner, Component view, Button cancelButton, UnityAction cancelClick = null)
     {
         // 패널을 켜기 전에 검사해야 거절된 요청이 기존 UI를 가리거나 입력을 가져가지 않습니다.
         if (_current != null)
@@ -37,7 +39,8 @@ internal sealed class PlayerSelectionInput
         _current = this;
         _owner = owner;
         _cancelButton = cancelButton;
-        _cancelButton.onClick.AddListener(Cancel);
+        _cancelClick = cancelClick ?? Cancel;
+        _cancelButton.onClick.AddListener(_cancelClick);
     }
 
     public void Cancel()
@@ -54,8 +57,9 @@ internal sealed class PlayerSelectionInput
         _current = null;
         _owner = null;
         if (_cancelButton != null)
-            _cancelButton.onClick.RemoveListener(Cancel);
+            _cancelButton.onClick.RemoveListener(_cancelClick);
         _cancelButton = null;
+        _cancelClick = null;
         _canvas = null;
         _raycaster = null;
         _module = null;

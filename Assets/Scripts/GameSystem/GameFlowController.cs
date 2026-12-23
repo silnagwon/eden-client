@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Eden.Network;
 using Eden.Network.Protocol;
@@ -11,14 +12,17 @@ namespace Eden.Game
     /// <summary>ServerNetwork에서만 등록한다. 씬의 표시 계층은 State를 먼저 읽고 이후 변경을 구독한다.</summary>
     [DefaultExecutionOrder(-900)]
     [DisallowMultipleComponent, RequireComponent(typeof(GamePacketHandler))]
-    public sealed class GameFlowController : MonoBehaviour, IGamePacketReceiver
+    public sealed partial class GameFlowController : MonoBehaviour, IGamePacketReceiver
     {
         public static GameFlowController Instance { get; private set; }
         public GameState State { get; private set; } = new();
         public event Action<GameChange, GameState> StateChanged;
+        internal event Action<GameState> HandSnapshotChanged;
 
         private GamePacketHandler _handler;
+        private PlayerStateSync _playerSync;
         private PlayerCardAction _cards;
+        private ICardRequestSender _requestSender;
         private ulong _nextRequest;
         private readonly Queue<(GameChange Changes, GameState Snapshot)> _events = new();
         private bool _publishing;
@@ -28,6 +32,8 @@ namespace Eden.Game
             _handler = GetComponent<GamePacketHandler>();
             if (_handler != GamePacketHandler.Instance) return; // ServerScene 재진입으로 제거될 루트
             Instance = this;
+            _playerSync = GetComponent<PlayerStateSync>();
+            _requestSender = new CardRequestSender(_handler.Network);
             _handler.Network.SessionReset += ResetSession;
         }
 
@@ -52,29 +58,36 @@ namespace Eden.Game
             _handler.Network.SessionReset -= ResetSession;
             Instance = null;
             StateChanged = null;
+            HandSnapshotChanged = null;
         }
 
         public double RemainingSeconds => State.RemainingSeconds(Time.realtimeSinceStartupAsDouble);
 
         private void LateUpdate()
         {
-            if (Instance != this || !State.StartedAt.HasValue) return;
-            uint seconds = (uint)Math.Ceiling(RemainingSeconds);
-            if (seconds == State.SecondsLeft) return;
+            if (Instance != this) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if ((uint)Math.Ceiling(State.RemainingSeconds(now)) == State.SecondsLeft &&
+                GuardSecondsAt(State, now) == State.GuardSecondsLeft) return;
             // 표시 시간이 끝나면 입력만 막는다. 다음 턴과 페이즈는 서버가 통지한다.
             Publish(State.Copy(), GameChange.Timer);
         }
 
         // 일반 행동과 초과분 버리기의 공통 입력 조건만 확인한다. 카드·직업별 권한은 별도 판정한다.
-        private bool InputAvailable => isActiveAndEnabled && _handler.Network.IsConnected &&
-            State.IsLocalParticipant && !State.IsRequestPending && RemainingSeconds > 0;
+        private bool CanWriteInGame => isActiveAndEnabled && _handler.Network.IsConnected && State.IsLocalParticipant &&
+            !State.IsFainted(State.LocalPlayerId.Value);
+        private bool InputAvailable => CanWriteInGame && !State.IsRequestPending && RemainingSeconds > 0;
         public bool CanAct => InputAvailable && !State.IsEndingTurn && State.DiscardRequired == 0 &&
-            (State.IsMyTurn || State.Phase == GamePhase.Night);
-        public bool CanDiscard => InputAvailable && State.IsMyTurn && State.DiscardRequired > 0;
+            (State.IsMyTurn && !State.PendingAttackTargetId.HasValue ||
+             State.Phase == GamePhase.Night && !State.IsCurrentNightResolved);
+        private bool HandInputReady => !State.IsHandSnapshotRejected &&
+            (_playerSync == null || _playerSync.HasCurrentHand(State));
+        public bool CanDiscard => InputAvailable && HandInputReady && State.IsMyTurn && State.DiscardRequired > 0;
         private bool CanBeginRequest(bool discard) =>
             (discard ? CanDiscard : CanAct) && (_cards == null || !_cards.IsBusy);
         public bool CanEndTurn => State.IsMyTurn && CanBeginRequest(false);
-        public bool CanSubmitNight => State.Phase == GamePhase.Night && CanBeginRequest(false);
+        public bool CanSubmitNight => State.Phase == GamePhase.Night &&
+            State.NightSubmission == NightSubmission.None && CanBeginRequest(false);
 
         internal void BindCardAction(PlayerCardAction action)
         {
@@ -82,26 +95,85 @@ namespace Eden.Game
             if (_cards != null)
             {
                 _cards.Ready -= RefreshCardWindow;
+                _cards.GuardDecided -= OnGuardDecided;
                 _cards.CloseWindow();
             }
             _cards = action;
             if (_cards == null) return;
             _cards.Ready += RefreshCardWindow;
+            _cards.GuardDecided += OnGuardDecided;
             RefreshCardWindow();
         }
 
-        private bool MorningInputAllowed() => State.IsMyTurn && CanAct;
+        private bool CardInputAllowed(PlayerCardAction.SelectionMode mode) => mode switch
+        {
+            PlayerCardAction.SelectionMode.Discard => CanDiscard,
+            PlayerCardAction.SelectionMode.Morning => HandInputReady && CanAct && State.IsMyTurn,
+            PlayerCardAction.SelectionMode.Night => HandInputReady && CanAct && State.Phase == GamePhase.Night &&
+                State.NightSubmission == NightSubmission.None,
+            PlayerCardAction.SelectionMode.MorningReaction => HandInputReady && CanRespondToGuard && !State.IsRequestPending,
+            _ => false,
+        };
 
-        private void RefreshCardWindow()
+        internal void RefreshCardWindow()
         {
             if (_cards == null) return;
-            if (!_cards.IsReady || !MorningInputAllowed() || State.Hand.Count == 0)
+            var mode = State.GuardResponseDeadline.HasValue ? PlayerCardAction.SelectionMode.MorningReaction :
+                State.DiscardRequired > 0 ? PlayerCardAction.SelectionMode.Discard :
+                State.Phase == GamePhase.Night ? PlayerCardAction.SelectionMode.Night : PlayerCardAction.SelectionMode.Morning;
+            if (!_cards.IsReady || !CardInputAllowed(mode) || State.Hand.Count == 0)
             {
                 _cards.CloseWindow();
                 return;
             }
-            _cards.OpenWindow(State.Hand.Select(card => card.CardInstanceId).ToArray(),
-                _ => State.PlayerIds, isAllowed: MorningInputAllowed);
+            var ids = State.Hand.Where(card => mode != PlayerCardAction.SelectionMode.MorningReaction || card.CardId == CardId.DefenseCard)
+                .Select(card => card.CardInstanceId).ToArray();
+            if (ids.Length == 0)
+            {
+                _cards.CloseWindow();
+                return;
+            }
+            if (_cards.IsOpenFor(mode))
+                _cards.UpdateUsableCards(ids, State.DiscardRequired);
+            else
+                _cards.OpenWindow(mode, ids, _ => State.PlayerIds, () => CardInputAllowed(mode), State.DiscardRequired);
+        }
+
+        private static CardUseData[] ToCardUseData(CardSelectionResult[] cards) => cards.Select(card => new CardUseData
+        {
+            cardInstanceId = card.CardInstanceId,
+            targetPlayerId = card.TargetPlayerId ?? 0,
+        }).ToArray();
+
+        public bool TryPrepareMorningCardUse(out UseCardMorningRequest request)
+        {
+            _handler.RequireMainThread();
+            request = null;
+            const PlayerCardAction.SelectionMode mode = PlayerCardAction.SelectionMode.Morning;
+            if (_cards == null || !CardInputAllowed(mode) || !_cards.TryGetSubmission(mode, out var cards)) return false;
+            request = new UseCardMorningRequest { cardDatas = ToCardUseData(cards) };
+            return true;
+        }
+
+        /// <summary>밤 카드 요청을 구성하고 패스와 공유하는 제출 기회를 예약합니다.</summary>
+        public bool TryPrepareNightCardSubmission(out UseCardNightRequest request, out ulong ticket)
+        {
+            _handler.RequireMainThread();
+            request = null;
+            ticket = 0;
+            const PlayerCardAction.SelectionMode mode = PlayerCardAction.SelectionMode.Night;
+            if (_cards == null || !CardInputAllowed(mode) || !_cards.TryGetSubmission(mode, out var cards) ||
+                !TryBeginNightCardSubmission(out var reservation)) return false;
+
+            if (!isActiveAndEnabled || !_handler.Network.IsConnected || RemainingSeconds <= 0)
+            {
+                CancelRequest(reservation);
+                return false;
+            }
+
+            ticket = reservation;
+            request = new UseCardNightRequest { cardDatas = ToCardUseData(cards) };
+            return true;
         }
 
         // 메인 스레드에서 사용한다. 번호는 늦은 완료가 새 요청을 해제하지 않도록 하는 로컬 식별자다.
@@ -113,11 +185,15 @@ namespace Eden.Game
             TryReserveRequest(out ticket, night: NightSubmission.CardsPending);
 
         private bool TryReserveRequest(out ulong ticket, bool discard = false, bool endTurn = false,
-            NightSubmission night = NightSubmission.None)
+            NightSubmission night = NightSubmission.None, bool guard = false, uint[] discardIds = null)
         {
             _handler.RequireMainThread();
             ticket = 0;
-            if (night != NightSubmission.None)
+            if (guard)
+            {
+                if (!CanRespondToGuard || State.IsRequestPending || (_cards != null && _cards.IsBusy)) return false;
+            }
+            else if (night != NightSubmission.None)
             {
                 if (!CanSubmitNight) return false;
             }
@@ -126,6 +202,8 @@ namespace Eden.Game
             var next = State.Copy();
             ticket = ++_nextRequest;
             next.PendingRequest = ticket;
+            if (guard) next.PendingGuardRequest = ticket;
+            next.PendingDiscardIds = discardIds;
             if (endTurn) next.IsEndingTurn = true;
             next.NightSubmission = night;
             Publish(next, GameChange.Action);
@@ -133,39 +211,122 @@ namespace Eden.Game
         }
 
         /// <summary>true는 전송 완료다. 턴 변경 또는 버리기 요구가 도착할 때까지 중복 전송을 막는다.</summary>
-        public Task<bool> TryEndTurnAsync() => TrySendPhaseRequestAsync(endTurn: true);
+        public Task<bool> TryEndTurnAsync(CancellationToken token = default) => TrySendPhaseRequestAsync(endTurn: true, token);
 
         /// <summary>true는 미사용 요청의 TCP 쓰기 완료다. 다음 서버 전환 전까지는 제출 대기 상태를 유지한다.</summary>
-        public Task<bool> TryUseNoCardNightAsync() => TrySendPhaseRequestAsync(endTurn: false);
+        public Task<bool> TryUseNoCardNightAsync(CancellationToken token = default) => TrySendPhaseRequestAsync(endTurn: false, token);
 
-        private async Task<bool> TrySendPhaseRequestAsync(bool endTurn)
+        public async Task<CardSendResult> TrySendMorningCardsAsync(CancellationToken token = default)
+        {
+            if (token.IsCancellationRequested) return new CardSendResult(CardSendStatus.Canceled);
+            if (!TryPrepareMorningCardUse(out var request) || !TryReserveRequest(out ulong ticket, endTurn: true))
+                return new CardSendResult(CardSendStatus.InvalidRequest);
+            return await SendReservedAsync(ticket, request, token);
+        }
+
+        public async Task<CardSendResult> TrySendNightCardsAsync(CancellationToken token = default)
+        {
+            if (token.IsCancellationRequested) return new CardSendResult(CardSendStatus.Canceled);
+            if (!TryPrepareNightCardSubmission(out var request, out ulong ticket))
+                return new CardSendResult(CardSendStatus.InvalidRequest);
+            return await SendReservedAsync(ticket, request, token);
+        }
+
+        private bool CanRespondToGuard => CanWriteInGame && State.Phase == GamePhase.Morning &&
+            State.TurnPlayerId.HasValue && !State.IsMyTurn && State.GuardResponseDeadline is double deadline &&
+            Time.realtimeSinceStartupAsDouble < deadline;
+
+        private async void OnGuardDecided(bool useDefense, uint? cardInstanceId)
+        {
+            var result = await TrySendMorningGuardAsync(useDefense, cardInstanceId);
+            if (result.Error != null) Debug.LogException(result.Error, this);
+        }
+
+        /// <summary>방어 안내 UI에서 호출할 송신 경로입니다. 수락할 경우 본인 방어 카드 ID를 전달합니다.</summary>
+        public async Task<CardSendResult> TrySendMorningGuardAsync(bool useDefense, uint? cardInstanceId, CancellationToken token = default)
+        {
+            _handler.RequireMainThread();
+            if (token.IsCancellationRequested) return new CardSendResult(CardSendStatus.Canceled);
+            var request = new GuardAttackMorningRequest { useDefense = useDefense, cardInstanceId = useDefense ? cardInstanceId : null };
+            if (!ValidGuard(request) || !TryReserveRequest(out ulong ticket, guard: true))
+                return new CardSendResult(CardSendStatus.InvalidRequest);
+            return await SendReservedAsync(ticket, request, token);
+        }
+
+        public Task<CardSendResult> TrySendDiscardAsync(CancellationToken token = default)
+        {
+            _handler.RequireMainThread();
+            if (token.IsCancellationRequested) return Task.FromResult(new CardSendResult(CardSendStatus.Canceled));
+            if (_cards == null || !_cards.TryGetSubmission(PlayerCardAction.SelectionMode.Discard, out var selected))
+                return Task.FromResult(new CardSendResult(CardSendStatus.InvalidRequest));
+            return TrySendDiscardAsync(selected.Select(card => card.CardInstanceId).ToArray(), token);
+        }
+
+        public async Task<CardSendResult> TrySendDiscardAsync(IReadOnlyList<uint> cardInstanceIds, CancellationToken token = default)
+        {
+            _handler.RequireMainThread();
+            if (token.IsCancellationRequested) return new CardSendResult(CardSendStatus.Canceled);
+            uint[] ids = cardInstanceIds?.ToArray();
+            if (!ValidDiscard(ids) || !TryReserveRequest(out ulong ticket, discard: true, discardIds: ids))
+                return new CardSendResult(CardSendStatus.InvalidRequest);
+            return await SendReservedAsync(ticket, new DiscardCardRequest { cardInstanceIds = ids }, token);
+        }
+
+        private async Task<bool> TrySendPhaseRequestAsync(bool endTurn, CancellationToken token)
         {
             var night = endTurn ? NightSubmission.None : NightSubmission.NoCardPending;
-            if (!TryReserveRequest(out var ticket, endTurn: endTurn, night: night)) return false;
-            try
-            {
-                // 요청 대기 이벤트 도중 비활성화되거나 제한 시간이 만료되면 전송하지 않는다.
-                if (!isActiveAndEnabled || !_handler.Network.IsConnected || RemainingSeconds <= 0)
-                {
-                    CancelRequest(ticket);
-                    return false;
-                }
-                IRequest request = endTurn ? new EndTurnRequest() : new UseNoCardNightRequest();
-                await _handler.Network.SendAsync(request);
-                return true;
-            }
-            catch
-            {
-                CancelRequest(ticket);
-                throw;
-            }
+            if (token.IsCancellationRequested || !TryReserveRequest(out var ticket, endTurn: endTurn, night: night)) return false;
+            IRequest request = endTurn ? new EndTurnRequest() : new UseNoCardNightRequest();
+            return (await SendReservedAsync(ticket, request, token)).Status == CardSendStatus.Sent;
         }
+
+        private async Task<CardSendResult> SendReservedAsync(ulong ticket, IRequest request, CancellationToken token)
+        {
+            // 요청 예약 알림의 구독자가 턴, 연결 또는 손패를 바꿀 수 있으므로 큐에 넣기 직전에 다시 확인한다.
+            CardSendResult result;
+            if (token.IsCancellationRequested)
+                result = new CardSendResult(CardSendStatus.Canceled);
+            else if (State.PendingRequest != ticket || !CanWriteInGame ||
+                (request is not GuardAttackMorningRequest && RemainingSeconds <= 0) || !IsCurrentRequest(request))
+                result = new CardSendResult(CardSendStatus.InvalidRequest);
+            else
+                result = await _requestSender.SendAsync(request, token);
+
+            if (result.Status != CardSendStatus.Sent) CancelRequest(ticket);
+            return result;
+        }
+
+        private bool IsCurrentRequest(IRequest request) => request switch
+        {
+            UseCardMorningRequest p => State.IsMyTurn && State.DiscardRequired == 0 && StillOwnsCardUses(p.cardDatas),
+            UseCardNightRequest p => State.Phase == GamePhase.Night && State.NightSubmission == NightSubmission.CardsPending && StillOwnsCardUses(p.cardDatas),
+            GuardAttackMorningRequest p => CanRespondToGuard && ValidGuard(p),
+            DiscardCardRequest p => State.IsMyTurn && ValidDiscard(p.cardInstanceIds),
+            EndTurnRequest => State.IsMyTurn && State.DiscardRequired == 0,
+            UseNoCardNightRequest => State.Phase == GamePhase.Night && State.NightSubmission == NightSubmission.NoCardPending,
+            _ => false,
+        };
+
+        private bool ValidGuard(GuardAttackMorningRequest request) => !request.useDefense ||
+            (HandInputReady && request.cardInstanceId is uint id &&
+                State.Hand.Any(card => card.CardInstanceId == id && card.CardId == CardId.DefenseCard));
+
+        private bool ValidDiscard(uint[] ids) => HandInputReady && ids != null && ids.Length > 0 &&
+            ids.Length <= State.DiscardRequired && ids.Distinct().Count() == ids.Length &&
+            ids.All(id => State.Hand.Any(card => card.CardInstanceId == id));
+
+        private bool StillOwnsCardUses(CardUseData[] cards) => HandInputReady && cards.All(use =>
+            State.Hand.Any(card => card.CardInstanceId == use.cardInstanceId &&
+                (card.CardId is CardId.DistributionCard or CardId.DefenseCard ||
+                 State.PlayerIds.Contains(use.targetPlayerId) && !State.IsFainted(use.targetPlayerId))));
 
         private void CancelRequest(ulong ticket)
         {
             if (State.PendingRequest != ticket) return;
             var next = State.Copy();
             next.PendingRequest = null;
+            next.PendingGuardRequest = null;
+            next.PendingDiscardIds = null;
             next.NightSubmission = NightSubmission.None;
             if (next.DiscardRequired == 0) next.IsEndingTurn = false;
             Publish(next, GameChange.Action);
@@ -296,14 +457,57 @@ namespace Eden.Game
         {
             if (!State.IsPlaying) return;
             var next = State.Copy();
-            next.Hand = Array.AsReadOnly(p.cards.Select(c => (c.cardInstanceId, c.cardId)).ToArray());
+            if (!TryReadHand(p, out var hand, out var error))
+            {
+                next.IsHandSnapshotRejected = true;
+                Debug.LogWarning($"손패 스냅샷을 적용할 수 없습니다. {error}", this);
+                Publish(next, GameChange.None, handReceived: true);
+                return;
+            }
+
+            next.IsHandSnapshotRejected = false;
+            if (!State.Hand.SequenceEqual(hand)) next.Hand = Array.AsReadOnly(hand);
             if (next.DiscardRequired > 0 && next.Hand.Count < State.Hand.Count)
             {
                 uint removed = (uint)(State.Hand.Count - next.Hand.Count);
                 next.DiscardRequired -= Math.Min(removed, next.DiscardRequired);
-                next.PendingRequest = null;
+                if (next.PendingDiscardIds == null ||
+                    next.PendingDiscardIds.All(id => next.Hand.All(card => card.CardInstanceId != id)))
+                {
+                    next.PendingRequest = null;
+                    next.PendingDiscardIds = null;
+                }
             }
-            Publish(next, GameChange.None);
+            Publish(next, GameChange.None, handReceived: true);
+        }
+
+        private bool TryReadHand(HandUpdatedNotification packet, out (uint, CardId)[] hand, out string error)
+        {
+            hand = null;
+            if (packet.cards == null || Array.Exists(packet.cards, card => card == null))
+            {
+                error = "카드 목록 또는 항목이 비어 있습니다.";
+                return false;
+            }
+
+            var previous = State.Hand.ToDictionary(card => card.CardInstanceId, card => card.CardId);
+            var ids = new HashSet<uint>();
+            foreach (var card in packet.cards)
+            {
+                if (!ids.Add(card.cardInstanceId))
+                    error = $"인스턴스 ID 중복 ({card.cardInstanceId})";
+                else if (!CardIdMapping.ToCardType(card.cardId).HasValue)
+                    error = $"지원하지 않는 카드 ID ({(short)card.cardId})";
+                else if (previous.TryGetValue(card.cardInstanceId, out var oldCardId) && oldCardId != card.cardId)
+                    error = $"같은 인스턴스 ID의 카드 종류 불일치 ({card.cardInstanceId})";
+                else
+                    continue;
+                return false;
+            }
+
+            error = null;
+            hand = packet.cards.Select(card => (card.cardInstanceId, card.cardId)).ToArray();
+            return true;
         }
 
         void IGamePacketReceiver.Receive(DiscardRequiredNotification p)
@@ -313,6 +517,7 @@ namespace Eden.Game
             next.IsEndingTurn = true;
             next.DiscardRequired = p.count;
             next.PendingRequest = null;
+            next.PendingDiscardIds = null;
             Publish(next, GameChange.Action);
         }
 
@@ -351,14 +556,19 @@ namespace Eden.Game
             var next = State.Copy();
             next.Eliminations = Array.AsReadOnly(State.Eliminations.Append((p.playerId, p.reason)).ToArray());
             next.PlayerIds = Without(State.PlayerIds, p.playerId);
+            next.Health = Array.AsReadOnly(State.Health.Where(hp => hp.PlayerId != p.playerId).ToArray());
             next.Members = Array.AsReadOnly(State.Members.Where(m => m.PlayerId != p.playerId).ToArray());
             next.TurnOrder = Without(State.TurnOrder, p.playerId);
             next.MafiaPlayerIds = Without(State.MafiaPlayerIds, p.playerId);
             if (State.TurnPlayerId == p.playerId) next.ClearTurn();
+            else if (State.PendingAttackTargetId == p.playerId) CloseMorningAttack(next, _handler.PacketReceivedAt);
             if (State.LocalPlayerId == p.playerId)
             {
                 next.PendingRequest = null;
+                next.PendingDiscardIds = null;
                 next.NightSubmission = NightSubmission.None;
+                next.GuardResponseDeadline = null;
+                next.PendingGuardRequest = null;
             }
             Publish(next, GameChange.Participants | GameChange.PlayerEliminated);
         }
@@ -398,10 +608,14 @@ namespace Eden.Game
             return Array.AsReadOnly(byId.OrderBy(pair => pair.Key).Select(pair => (pair.Key, pair.Value)).ToArray());
         }
 
-        private void Publish(GameState next, GameChange changes)
+        private void Publish(GameState next, GameChange changes, bool handReceived = false)
         {
             var old = State;
-            next.SecondsLeft = (uint)Math.Ceiling(next.RemainingSeconds(Time.realtimeSinceStartupAsDouble));
+            double now = Time.realtimeSinceStartupAsDouble;
+            next.SecondsLeft = (uint)Math.Ceiling(next.RemainingSeconds(now));
+            next.GuardSecondsLeft = GuardSecondsAt(next, now);
+            if (old.GuardResponseDeadline != next.GuardResponseDeadline || old.GuardSecondsLeft != next.GuardSecondsLeft)
+                changes |= GameChange.GuardResponse;
             if (old.SecondsLeft != next.SecondsLeft || old.StartedAt != next.StartedAt ||
                 (changes & GameChange.Turn) != 0)
                 changes |= GameChange.Timer;
@@ -424,17 +638,32 @@ namespace Eden.Game
             if (old.Job != next.Job || !old.MafiaPlayerIds.SequenceEqual(next.MafiaPlayerIds)) changes |= GameChange.Job;
             if (old.Quest != next.Quest || old.CompletedQuest != next.CompletedQuest) changes |= GameChange.Quest;
             if (!old.Hand.SequenceEqual(next.Hand)) changes |= GameChange.Hand;
+            if (!ReferenceEquals(old.Health, next.Health) && !old.Health.SequenceEqual(next.Health))
+                changes |= GameChange.Health;
             if (!ReferenceEquals(old.Scores, next.Scores) && !old.Scores.SequenceEqual(next.Scores))
                 changes |= GameChange.Scores;
             if (old.PendingRequest != next.PendingRequest || old.DiscardRequired != next.DiscardRequired ||
                 (changes & (GameChange.Turn | GameChange.Phase | GameChange.Cycle | GameChange.Participants)) != 0)
                 changes |= GameChange.Action;
 
+            bool handInputWasReady = HandInputReady;
             State = next;
+            if (handReceived || (changes & GameChange.Hand) != 0 || old.IsHandSnapshotRejected != next.IsHandSnapshotRejected)
+                HandSnapshotChanged?.Invoke(next);
+            bool handInputChanged = handInputWasReady != HandInputReady;
+            if (handInputChanged) changes |= GameChange.Action;
+            const GameChange windowChanged = GameChange.Turn | GameChange.Phase | GameChange.Cycle | GameChange.Session;
+            if ((changes & windowChanged) != 0)
+            {
+                _morningHealSnapshots.Clear();
+                if (_cards != null) _cards.CloseWindow();
+            }
             if ((changes & GameChange.GameEnded) != 0)
                 BindCardAction(null); // 종료 이벤트 전 선택 취소 및 Ready 구독 해제
-            else if ((changes & (GameChange.Turn | GameChange.Hand | GameChange.Phase | GameChange.Session)) != 0 ||
-                old.PendingRequest != next.PendingRequest || old.IsEndingTurn != next.IsEndingTurn ||
+            else if ((changes & (windowChanged | GameChange.Hand | GameChange.Participants | GameChange.Health |
+                GameChange.GuardResponse | GameChange.MorningAttackResult | GameChange.NightCardResult)) != 0 ||
+                handInputChanged || old.PendingRequest != next.PendingRequest || old.IsEndingTurn != next.IsEndingTurn ||
+                old.DiscardRequired != next.DiscardRequired ||
                 (old.SecondsLeft > 0 && next.SecondsLeft == 0))
                 RefreshCardWindow();
             if (StateChanged == null || changes == GameChange.None) return;

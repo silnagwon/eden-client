@@ -34,11 +34,12 @@ IRequest[] requests =
     new RemoveRoomRequest { roomId = 1 }, new CustomizeCharacterRoomRequest { colorId = 1, faceId = 2, hatId = 3 },
     new StartGameRequest { roomId = 1 }, new SetNicknameRequest { nickname = "이든" },
     new ReadyRequest { isReady = true }, new KickRequest { targetPlayerId = 42 },
-    new UseCardMorningRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue, targetPlayerId = 0 } } },
+    new UseCardMorningRequest { cardDatas =
+        [new CardUseData { cardInstanceId = uint.MaxValue, targetPlayerId = 0 }, new CardUseData { cardInstanceId = 0 }] },
     new GuardAttackMorningRequest { useDefense = true, cardInstanceId = 0 },
     new EndTurnRequest(), new UseCardNightRequest { cardDatas = new[]
         { new CardUseData { cardInstanceId = 3, targetPlayerId = 7 }, new CardUseData { cardInstanceId = 4 } } },
-    new UseNoCardNightRequest(), new DiscardCardRequest { cardInstanceIds = new uint[] { 0, 1 } },
+    new UseNoCardNightRequest(), new DiscardCardRequest { cardInstanceIds = new uint[] { 0, uint.MaxValue } },
     new UsePoliceActiveRequest { targetPlayerId = 42, discardCardInstanceId = 2 },
     new ChatRequest { message = "안녕!" }, new SynchronizeStateRequest { lastStateVersion = 3 }
 };
@@ -52,6 +53,7 @@ void CheckIds<TClient, TServer>() where TClient : struct, Enum where TServer : s
 CheckIds<RequestIds, EdenBackend.Core.Dto.RequestIds>();
 CheckIds<ResponseIds, EdenBackend.Core.Dto.ResponseIds>();
 CheckIds<PacketTarget, Server.PacketTarget>();
+CheckIds<CardId, EdenBackend.Card.CardId>();
 var ids = Enum.GetValues<RequestIds>().Cast<object>().Concat(Enum.GetValues<ResponseIds>().Cast<object>())
     .Select(id => Convert.ToUInt16(id)).ToArray();
 Check(ids.Distinct().Count() == ids.Length, "중복 패킷 ID");
@@ -118,6 +120,46 @@ foreach (var sample in samples)
 foreach (var request in requests)
     Check(Json(ReadRequest(PacketRegistry.Serialize(request))) == Json(request), $"{request.GetType().Name} 필드 값");
 Console.WriteLine($"Server registry OK: {requests.Length} requests, {inbound.Length} responses/notifications");
+
+var serverHand = new Notifications.HandUpdatedNotification
+{
+    cards =
+    [
+        new() { cardInstanceId = 0, cardId = EdenBackend.Card.CardId.AttackCard },
+        new() { cardInstanceId = 1, cardId = EdenBackend.Card.CardId.DefenseCard },
+        new() { cardInstanceId = 2, cardId = EdenBackend.Card.CardId.HealCard },
+        new() { cardInstanceId = 3, cardId = EdenBackend.Card.CardId.LootCard },
+        new() { cardInstanceId = uint.MaxValue, cardId = EdenBackend.Card.CardId.DistributionCard },
+    ]
+};
+var clientHand = (HandUpdatedNotification)PacketRegistry.Deserialize(registry.Serialize(serverHand));
+Check(clientHand.cards.Select(card => card.cardInstanceId).SequenceEqual(serverHand.cards.Select(card => card.cardInstanceId)),
+    "손패 인스턴스 ID 보존");
+Check(clientHand.cards.Select(card => CardIdMapping.ToCardType(card.cardId)).SequenceEqual(
+    new CardType?[] { CardType.Attack, CardType.Defense, CardType.Heal, CardType.Loot, CardType.Supply }), "서버 카드 5종 매핑");
+foreach (short id in new short[] { short.MinValue, 0, 101, short.MaxValue })
+    Check(CardIdMapping.ToCardType((CardId)id) == null, $"미지원 서버 카드 ID {id}");
+
+var useMorning = requests.OfType<UseCardMorningRequest>().Single();
+Check(ReadRequest(PacketRegistry.Serialize(useMorning)) is Requests.UseCardMorningRequest
+    { cardDatas: [{ cardInstanceId: uint.MaxValue, targetPlayerId: 0 }, { cardInstanceId: 0, targetPlayerId: 0 }] },
+    "카드 사용 ID 경계값과 대상 없음의 전송값");
+foreach (uint? id in new uint?[] { null, 0, uint.MaxValue })
+{
+    var guard = new GuardAttackMorningRequest { useDefense = id.HasValue, cardInstanceId = id };
+    Check(ReadRequest(PacketRegistry.Serialize(guard)) is Requests.GuardAttackMorningRequest parsed &&
+        parsed.useDefense == guard.useDefense && parsed.cardInstanceId == id, "선택적 방어 카드 ID");
+}
+var nightResult = new Notifications.NightResultNotification
+{
+    round = 3, cycle = 2, faintedPlayerIds = [7],
+    effects = [new Notifications.NightEffect { type = Notifications.NightEffectType.Looted, targetPlayerId = 7, amount = 0 }],
+    hps = [new Notifications.PlayerHp { playerId = 7, hp = 0 }],
+};
+Check(PacketRegistry.Deserialize(registry.Serialize(nightResult)) is NightResultNotification
+    { round: 3, cycle: 2, faintedPlayerIds: [7], effects: [{ type: NightEffectType.Looted, targetPlayerId: 7, amount: 0 }],
+        hps: [{ playerId: 7, hp: 0 }] }, "밤 결과 수신 계약");
+Console.WriteLine("Card IDs, mapping, request payloads and new notification schema OK");
 
 // 기본값만으로는 잡히지 않는 열거형 값, 점수와 ID의 필드 순서도 서버 원본으로 확인한다.
 var assigned = new Notifications.QuestAssignedNotification

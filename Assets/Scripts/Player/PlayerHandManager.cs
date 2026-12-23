@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Eden.Network.Protocol;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -86,15 +87,88 @@ public class PlayerHandManager : MonoBehaviour
             throw new InvalidOperationException($"이미 손패에 등록된 카드 인스턴스 ID입니다. ({id})");
 
         Card card = _factory.CreateCard(type, id, _handRoot);
+        _playerHands.Add(card);
+        TrackCard(card);
+        return card;
+    }
+
+    private void TrackCard(Card card)
+    {
         // 부모 등 외부 오브젝트가 먼저 파괴되어도 기존 읽기 전용 목록에 잘못된 참조를 남기지 않는다.
         card.destroyCancellationToken.Register(() =>
         {
             UnbindClick(card);
             _playerHands.Remove(card);
         });
-        _playerHands.Add(card);
         BindClick(card);
-        return card;
+    }
+
+    internal bool ApplySnapshot(IReadOnlyList<(uint CardInstanceId, CardId CardId)> snapshot)
+    {
+        if (!IsInitialized)
+            throw new InvalidOperationException("손패가 초기화되지 않았습니다.");
+
+        var ids = new HashSet<uint>();
+        var cards = new Card[snapshot.Count];
+        var types = new CardType[snapshot.Count];
+        bool changed = _playerHands.Count != snapshot.Count;
+        for (int i = 0; i < snapshot.Count; i++)
+        {
+            var (id, cardId) = snapshot[i];
+            if (!ids.Add(id))
+                throw new InvalidOperationException($"손패 인스턴스 ID가 중복되었습니다. ({id})");
+            types[i] = CardIdMapping.ToCardType(cardId)
+                ?? throw new InvalidOperationException($"지원하지 않는 카드 ID입니다. ({(short)cardId})");
+            if (TryGetCard(id, out var card) && card.CardType != types[i])
+                throw new InvalidOperationException($"기존 카드의 종류가 변경되었습니다. ({id})");
+            cards[i] = card;
+            changed |= card == null || i >= _playerHands.Count || _playerHands[i] != card;
+        }
+        if (!changed) return false;
+
+        // 생성 중에는 새 카드를 비활성 부모에 둔다. 모두 생성된 뒤에만 기존 손패를 변경한다.
+        GameObject staging = null;
+        var added = new List<Card>();
+        try
+        {
+            for (int i = 0; i < cards.Length; i++)
+            {
+                if (cards[i] != null) continue;
+                if (staging == null)
+                {
+                    staging = new GameObject("Hand snapshot", typeof(RectTransform));
+                    staging.SetActive(false);
+                }
+                var card = _factory.CreateCard(types[i], snapshot[i].CardInstanceId, staging.transform);
+                cards[i] = card;
+                added.Add(card);
+            }
+
+            var removed = new List<Card>();
+            foreach (var card in _playerHands)
+                if (card != null && !ids.Contains(card.CardInstanceId)) removed.Add(card);
+            _playerHands.Clear();
+            _playerHands.AddRange(cards);
+
+            foreach (var card in removed) ReleaseCard(card);
+            foreach (var card in added)
+            {
+                card.transform.SetParent(_handRoot, false);
+                TrackCard(card);
+            }
+            return true;
+        }
+        finally
+        {
+            if (staging != null) DestroyObject(staging);
+        }
+    }
+
+    internal void ReleaseSceneBinding()
+    {
+        ClearHand();
+        _factory = null;
+        _handRoot = null;
     }
 
     public bool TryGetCard(uint id, out Card card)
@@ -143,6 +217,11 @@ public class PlayerHandManager : MonoBehaviour
         GameObject instance = card.gameObject;
         instance.SetActive(false);
         instance.transform.SetParent(null, false);
+        DestroyObject(instance);
+    }
+
+    private static void DestroyObject(GameObject instance)
+    {
         if (Application.isPlaying)
             Destroy(instance);
         else
