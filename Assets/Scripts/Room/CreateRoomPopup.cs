@@ -94,7 +94,7 @@ namespace Eden.Room
         {
             ShowInfo("방을 만드는 중입니다...");
             var result = await _client.CreateRoomAsync(request);
-            if (result == Result.Ok) ShowInfo("방을 만들었습니다.");
+            if (result == Result.Ok) Close();
             else ShowError(Describe(result));
         }
 

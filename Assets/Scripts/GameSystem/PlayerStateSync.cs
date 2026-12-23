@@ -97,11 +97,11 @@ namespace Eden.Game
         private static void ApplyPlayer(PlayerInfo player, GameState state)
         {
             uint id = player.PlayerId;
-            (string, uint, uint, bool)? profile = null;
+            (string, uint, uint, uint, bool)? profile = null;
             foreach (var member in state.Members)
             {
                 if (member.PlayerId != id) continue;
-                profile = (member.Nickname, member.ColorId, member.FaceId, member.IsReady);
+                profile = (member.Nickname, member.ColorId, member.FaceId, member.HatId, member.IsReady);
                 break;
             }
 

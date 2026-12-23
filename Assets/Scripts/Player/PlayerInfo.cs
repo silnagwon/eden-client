@@ -19,7 +19,7 @@ public class PlayerInfo : MonoBehaviour
     public bool IsLocalPlayer => Registry != null && Registry.LocalPlayerId == _playerId;
     public bool IsTargetable => _targetable && isActiveAndEnabled && IsInitialized;
     public Job.PlayerID PlayerJob => RequireReady(_job).PlayerJob;
-    public (string Nickname, uint ColorId, uint FaceId, bool IsReady)? Profile { get; private set; }
+    public (string Nickname, uint ColorId, uint FaceId, uint HatId, bool IsReady)? Profile { get; private set; }
     public bool IsMafiaTeammate { get; private set; }
     public (QuestType Type, uint TargetPlayerId)? PersonalQuest { get; private set; }
     public (QuestType Type, uint BonusScore)? CompletedQuest { get; private set; }
@@ -55,7 +55,7 @@ public class PlayerInfo : MonoBehaviour
     }
 
     // 한 패킷의 변경 사항을 모두 적용한 뒤에만 기존 PlayerChanged 구독자에게 알린다.
-    internal void ApplyGameData((string Nickname, uint ColorId, uint FaceId, bool IsReady)? profile,
+    internal void ApplyGameData((string Nickname, uint ColorId, uint FaceId, uint HatId, bool IsReady)? profile,
         Job.PlayerID job, bool isMafiaTeammate, (QuestType Type, uint TargetPlayerId)? quest,
         (QuestType Type, uint BonusScore)? completed)
     {

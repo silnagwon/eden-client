@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Eden.Network.Protocol;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Eden.Room
+{
+    /// <summary>방에 들어가 있는 동안 보이는 대기 화면입니다.</summary>
+    public sealed class RoomScreen : MonoBehaviour
+    {
+        [SerializeField] private RoomClient _client;
+        [SerializeField] private GameObject _content;
+        [SerializeField] private CanvasGroup _controls;
+        [SerializeField] private CustomizePopup _customize;
+        [SerializeField] private ChatPanel _chat;
+
+        [Header("방 정보")]
+        [SerializeField] private TMP_Text _roomName;
+        [SerializeField] private TMP_Text _count;
+        [SerializeField] private Image _lock;
+        [SerializeField] private TMP_Text _status;
+
+        [Header("자리")]
+        [SerializeField] private RoomMemberSlot _slotTemplate;
+        [SerializeField] private Transform _slotParent;
+
+        [Header("버튼")]
+        [SerializeField] private Button _exitButton;
+        [SerializeField] private Button _customizeButton;
+        [SerializeField] private Button _mainButton;
+        [SerializeField] private TMP_Text _mainLabel;
+
+        [Header("방에서 나온 이유")]
+        [SerializeField] private GameObject _notice;
+        [SerializeField] private TMP_Text _noticeText;
+        [SerializeField] private Button _noticeButton;
+
+        private readonly List<RoomMemberSlot> _slots = new();
+        private RoomStateNotification _room;
+        private bool _busy;
+
+        private void Awake()
+        {
+            _exitButton.onClick.AddListener(() => Run(_client.ExitRoomAsync));
+            _customizeButton.onClick.AddListener(_customize.Open);
+            _mainButton.onClick.AddListener(OnMainButton);
+            _noticeButton.onClick.AddListener(() => _notice.SetActive(false));
+            _slotTemplate.gameObject.SetActive(false);
+            _content.SetActive(false);
+            _notice.SetActive(false);
+        }
+
+        private void OnEnable()
+        {
+            _client.RoomChanged += Show;
+            _client.RoomLeft += Hide;
+            if (_client.CurrentRoom != null) Show(_client.CurrentRoom);
+        }
+
+        private void OnDisable()
+        {
+            _client.RoomChanged -= Show;
+            _client.RoomLeft -= Hide;
+        }
+
+        private void Show(RoomStateNotification room)
+        {
+            bool entered = _room == null;
+            _room = room;
+            if (entered)
+            {
+                _content.SetActive(true);
+                _notice.SetActive(false);
+                _chat.Clear();
+            }
+            _status.text = room.isPlaying ? "게임이 진행 중입니다." : string.Empty;
+            if (room.isPlaying) _customize.Close();
+
+            _roomName.text = room.roomName;
+            _count.text = $"{room.members.Length}/{room.maxPlayers}";
+            _lock.enabled = room.hasPassword;
+            ShowSlots(room);
+            ShowButtons(room);
+        }
+
+        private void ShowSlots(RoomStateNotification room)
+        {
+            while (_slots.Count < room.maxPlayers) _slots.Add(Instantiate(_slotTemplate, _slotParent));
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                _slots[i].gameObject.SetActive(i < room.maxPlayers);
+                if (i >= room.maxPlayers) continue;
+                if (i >= room.members.Length)
+                {
+                    _slots[i].ShowEmpty();
+                    continue;
+                }
+
+                var member = room.members[i];
+                bool isLocal = member.playerId == _client.LocalPlayerId;
+                bool canKick = _client.IsOwner && !isLocal && !room.isPlaying;
+                _slots[i].Show(member, member.playerId == room.ownerId, isLocal,
+                    canKick ? () => Run(() => _client.KickAsync(member.playerId)) : null);
+            }
+        }
+
+        private void ShowButtons(RoomStateNotification room)
+        {
+            if (_client.IsOwner) _mainLabel.text = "게임 시작";
+            else _mainLabel.text = IsReady(room) ? "준비 취소" : "준비";
+            _mainButton.interactable = !room.isPlaying;
+            _customizeButton.interactable = !room.isPlaying;
+        }
+
+        private bool IsReady(RoomStateNotification room) =>
+            Array.Exists(room.members, member => member.playerId == _client.LocalPlayerId && member.isReady);
+
+        private void Hide(string reason)
+        {
+            _room = null;
+            _customize.Close();
+            _content.SetActive(false);
+            if (reason == null) return;
+            _noticeText.text = reason;
+            _notice.SetActive(true);
+        }
+
+        private void OnMainButton()
+        {
+            if (_client.IsOwner) Run(_client.StartGameAsync);
+            else Run(() => _client.SetReadyAsync(!IsReady(_room)));
+        }
+
+        private async void Run(Func<Task<Result>> request)
+        {
+            if (_busy) return;
+            _busy = true;
+            _controls.interactable = false;
+            try
+            {
+                var result = await request();
+                if (this != null && _room is { isPlaying: false })
+                    _status.text = result == Result.Ok ? string.Empty : RoomPopup.Describe(result);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"방 요청 실패: {error}");
+                if (this != null) _status.text = "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+            }
+            finally
+            {
+                _busy = false;
+                if (this != null) _controls.interactable = true;
+            }
+        }
+    }
+}

@@ -17,22 +17,39 @@ namespace Eden.Room
 
         private readonly SemaphoreSlim _gate = new(1, 1);
         private bool _nicknameSent;
+        private CharacterLook? _sentLook;
 
         /// <summary>마지막으로 받은 방 상태입니다. 방에 없으면 null입니다.</summary>
         public RoomStateNotification CurrentRoom { get; private set; }
 
-        /// <summary>방 생성 또는 참가에 성공하면 방 번호를 전달합니다.</summary>
-        public event Action<uint> RoomEntered;
+        /// <summary>서버가 정한 내 번호입니다. 닉네임을 보내기 전에는 null입니다.</summary>
+        public uint? LocalPlayerId { get; private set; }
+
+        public bool IsOwner => CurrentRoom != null && CurrentRoom.ownerId == LocalPlayerId;
+
+        /// <summary>방에 들어가거나 방 상태가 바뀔 때마다 알립니다.</summary>
+        public event Action<RoomStateNotification> RoomChanged;
+
+        /// <summary>방에서 나오면 이유를 알립니다. 스스로 나갔으면 null입니다.</summary>
+        public event Action<string> RoomLeft;
+
+        public event Action<ChatNotification> ChatReceived;
 
         private void OnEnable()
         {
             _network.Register<RoomStateNotification>(OnRoomState);
+            _network.Register<KickedNotification>(OnKicked);
+            _network.Register<RoomRemovedNotification>(OnRoomRemoved);
+            _network.Register<ChatNotification>(OnChat);
             _network.Disconnected += OnDisconnected;
         }
 
         private void OnDisable()
         {
             _network.Unregister<RoomStateNotification>(OnRoomState);
+            _network.Unregister<KickedNotification>(OnKicked);
+            _network.Unregister<RoomRemovedNotification>(OnRoomRemoved);
+            _network.Unregister<ChatNotification>(OnChat);
             _network.Disconnected -= OnDisconnected;
         }
 
@@ -50,21 +67,53 @@ namespace Eden.Room
 
         public Task<Result> CreateRoomAsync(CreateRoomRequest request) => RunExclusive(async () =>
         {
-            var nickname = await EnsureNickname();
-            if (nickname != Result.Ok) return nickname;
-            var response = await Request<CreateRoomResponse>(request);
-            if (response.result == Result.Ok) RoomEntered?.Invoke(response.roomId);
-            return response.result;
+            var profile = await EnsureProfile();
+            if (profile != Result.Ok) return profile;
+            return (await Request<CreateRoomResponse>(request)).result;
         });
 
         public Task<Result> JoinRoomAsync(uint roomId, string password) => RunExclusive(async () =>
         {
-            var nickname = await EnsureNickname();
-            if (nickname != Result.Ok) return nickname;
-            var response = await Request<JoinRoomResponse>(new JoinRoomRequest { roomId = roomId, password = password });
-            if (response.result == Result.Ok) RoomEntered?.Invoke(response.roomId);
+            var profile = await EnsureProfile();
+            if (profile != Result.Ok) return profile;
+            var request = new JoinRoomRequest { roomId = roomId, password = password };
+            return (await Request<JoinRoomResponse>(request)).result;
+        });
+
+        public Task<Result> ExitRoomAsync() => RunInRoom(async room =>
+        {
+            var response = await Request<ExitRoomResponse>(new ExitRoomRequest { roomId = room.roomId });
+            if (response.result is Result.Ok or Result.NotInRoom) LeaveRoom(null);
             return response.result;
         });
+
+        public Task<Result> SetReadyAsync(bool isReady) => RunInRoom(async _ =>
+            (await Request<ReadyResponse>(new ReadyRequest { isReady = isReady })).result);
+
+        public Task<Result> StartGameAsync() => RunInRoom(async room =>
+            (await Request<StartGameResponse>(new StartGameRequest { roomId = room.roomId })).result);
+
+        public Task<Result> KickAsync(uint playerId) => RunInRoom(async _ =>
+            (await Request<KickResponse>(new KickRequest { targetPlayerId = playerId })).result);
+
+        public Task<Result> CustomizeAsync(CharacterLook look) => RunInRoom(_ => SendLook(look));
+
+        /// <summary>응답이 없는 요청입니다. 서버가 받아들이면 ChatReceived로 되돌아옵니다.</summary>
+        public Task SendChatAsync(string message) => _network.SendAsync(new ChatRequest { message = message });
+
+        // 방을 나갔거나 연결이 끊긴 뒤 새로 접속하지 않도록 방 안에서만 요청합니다.
+        private async Task<Result> RunInRoom(Func<RoomStateNotification, Task<Result>> action)
+        {
+            await _gate.WaitAsync(destroyCancellationToken);
+            try
+            {
+                return CurrentRoom == null ? Result.NotInRoom : await action(CurrentRoom);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
 
         private async Task<T> RunExclusive<T>(Func<Task<T>> action)
         {
@@ -85,6 +134,24 @@ namespace Eden.Room
             }
         }
 
+        private async Task<Result> EnsureProfile()
+        {
+            var result = await EnsureNickname();
+            if (result != Result.Ok) return result;
+            var look = PlayerProfile.Look;
+            return _sentLook.Equals(look) ? Result.Ok : await SendLook(look);
+        }
+
+        private async Task<Result> SendLook(CharacterLook look)
+        {
+            var response = await Request<CustomizeCharacterResponse>(new CustomizeCharacterRoomRequest
+            {
+                hatId = look.HatId, faceId = look.FaceId, colorId = look.ColorId
+            });
+            if (response.result == Result.Ok) _sentLook = look;
+            return response.result;
+        }
+
         private async Task<Result> EnsureNickname()
         {
             if (_nicknameSent) return Result.Ok;
@@ -93,6 +160,7 @@ namespace Eden.Room
             if (nickname.Length == 0) return Result.NicknameRequired;
             var response = await Request<SetNicknameResponse>(new SetNicknameRequest { nickname = nickname });
             _nicknameSent = response.result == Result.Ok;
+            LocalPlayerId = response.playerId;
             return response.result;
         }
 
@@ -137,12 +205,31 @@ namespace Eden.Room
             OnDisconnected(null);
         }
 
-        private void OnRoomState(RoomStateNotification state) => CurrentRoom = state;
+        private void OnRoomState(RoomStateNotification state)
+        {
+            CurrentRoom = state;
+            RoomChanged?.Invoke(state);
+        }
+
+        private void OnKicked(KickedNotification packet) => LeaveRoom("방장이 방에서 내보냈습니다.");
+
+        private void OnRoomRemoved(RoomRemovedNotification packet) => LeaveRoom("방이 사라졌습니다.");
+
+        private void OnChat(ChatNotification chat) => ChatReceived?.Invoke(chat);
+
+        private void LeaveRoom(string reason)
+        {
+            if (CurrentRoom == null) return;
+            CurrentRoom = null;
+            RoomLeft?.Invoke(reason);
+        }
 
         private void OnDisconnected(Exception error)
         {
-            CurrentRoom = null;
             _nicknameSent = false;
+            _sentLook = null;
+            LocalPlayerId = null;
+            LeaveRoom("서버와 연결이 끊어졌습니다.");
         }
     }
 }
