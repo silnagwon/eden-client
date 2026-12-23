@@ -70,7 +70,7 @@ namespace Eden.Room
         {
             ShowInfo("참가하는 중입니다...");
             var result = await _client.JoinRoomAsync(room.roomId, room.hasPassword ? _password.text : null);
-            if (result == Result.Ok) ShowInfo("방에 참가했습니다.");
+            if (result == Result.Ok) Close();
             else ShowError(Describe(result));
         }
 

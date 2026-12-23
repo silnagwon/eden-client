@@ -32,8 +32,9 @@ namespace Eden.Network.Protocol
     [MemoryPackable]
     public sealed partial class CustomizeCharacterRoomRequest : IRequest
     {
-        public uint colorId;
-        public uint faceId;
+        public uint colorId; // 목도리 색 1~12
+        public uint faceId; // 1~12
+        public uint hatId; // 1~12, 0은 모자 없음
     }
 
     [MemoryPackable]

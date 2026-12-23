@@ -31,7 +31,7 @@ IRequest[] requests =
     new HeartbeatRequest(), new GetAllRoomRequest(),
     new CreateRoomRequest { roomName = "테스트 방", maxPlayers = 6, specialRole = new SpecialRole { mafiaCount = 1 } },
     new JoinRoomRequest { roomId = 1 }, new ExitRoomRequest { roomId = 1 },
-    new RemoveRoomRequest { roomId = 1 }, new CustomizeCharacterRoomRequest { colorId = 1, faceId = 2 },
+    new RemoveRoomRequest { roomId = 1 }, new CustomizeCharacterRoomRequest { colorId = 1, faceId = 2, hatId = 3 },
     new StartGameRequest { roomId = 1 }, new SetNicknameRequest { nickname = "이든" },
     new ReadyRequest { isReady = true }, new KickRequest { targetPlayerId = 42 },
     new UseCardMorningRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue, targetPlayerId = 0 } } },

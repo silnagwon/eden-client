@@ -121,9 +121,10 @@ namespace Eden.Network.Protocol
     {
         public uint playerId;
         public string nickname;
-        public uint colorId;
-        public uint faceId;
+        public uint colorId; // 목도리 색. 0은 미설정
+        public uint faceId; // 0은 미설정
         public bool isReady;
+        public uint hatId; // 0은 모자 없음
     }
 
     [MemoryPackable]

@@ -50,7 +50,7 @@ namespace Eden.Game
         public IReadOnlyList<uint> WinnerIds { get; }
         public IReadOnlyList<(uint PlayerId, uint Score)> Scores { get; }
         public IReadOnlyList<RoundResult> RoundResults { get; }
-        public IReadOnlyList<(uint PlayerId, string Nickname, uint ColorId, uint FaceId, bool IsReady)> Members { get; }
+        public IReadOnlyList<(uint PlayerId, string Nickname, uint ColorId, uint FaceId, uint HatId, bool IsReady)> Members { get; }
         public bool IsInterrupted => WinnerIds.Count == 0;
         public bool IsSharedWin => WinnerIds.Count > 1;
 
@@ -114,8 +114,8 @@ namespace Eden.Game
         // 퇴장·접속 종료 기록만 포함한다. HP와 기절 여부는 이 목록에서 유추하지 않는다.
         public IReadOnlyList<(uint PlayerId, EliminateReason Reason)> Eliminations
             { get; internal set; } = Array.Empty<(uint, EliminateReason)>();
-        public IReadOnlyList<(uint PlayerId, string Nickname, uint ColorId, uint FaceId, bool IsReady)> Members
-            { get; internal set; } = Array.Empty<(uint, string, uint, uint, bool)>();
+        public IReadOnlyList<(uint PlayerId, string Nickname, uint ColorId, uint FaceId, uint HatId, bool IsReady)> Members
+            { get; internal set; } = Array.Empty<(uint, string, uint, uint, uint, bool)>();
 
         public GamePhase Phase { get; internal set; }
         // 0은 서버에서 해당 번호를 받기 전이다. 정산 중에는 끝난 라운드 번호를 유지한다.
