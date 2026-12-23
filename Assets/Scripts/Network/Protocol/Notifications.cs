@@ -155,4 +155,65 @@ namespace Eden.Network.Protocol
         public uint playerId;
         public uint timeLimitSeconds;
     }
+
+    // 공격 대상에게 방어할 수 있음을 알립니다.
+    [MemoryPackable]
+    public sealed partial class AttackGuardGuideNotification : IServerPacket { }
+
+    [MemoryPackable]
+    public sealed partial class MorningCardUsedNotification : IServerPacket
+    {
+        public uint playerId;
+        public CardId cardId;
+        public uint targetPlayerId; // 대상이 없는 카드는 0
+        public uint targetHp; // 대상이 없는 카드는 0
+    }
+
+    [MemoryPackable]
+    public sealed partial class MorningAttackResultNotification : IServerPacket
+    {
+        public uint attackerId;
+        public uint targetPlayerId;
+        public bool blocked;
+        public uint targetHp; // 0이면 기절
+    }
+
+    [MemoryPackable]
+    public sealed partial class NightResultNotification : IServerPacket
+    {
+        public uint round;
+        public uint cycle;
+        public NightEffect[] effects;
+        public uint[] faintedPlayerIds;
+        public PlayerHp[] hps;
+    }
+
+    [MemoryPackable]
+    public sealed partial class NightEffect
+    {
+        public NightEffectType type;
+        public uint targetPlayerId;
+        public uint amount; // 공격과 회복 외에는 0
+    }
+
+    [MemoryPackable]
+    public sealed partial class PlayerHp
+    {
+        public uint playerId;
+        public uint hp; // 0이면 기절
+    }
+
+    [MemoryPackable]
+    public sealed partial class PoliceResultNotification : IServerPacket
+    {
+        public uint targetPlayerId;
+        public bool isMafia;
+    }
+
+    [MemoryPackable]
+    public sealed partial class RoundStartedNotification : IServerPacket
+    {
+        public uint round;
+        public PlayerHp[] hps;
+    }
 }
