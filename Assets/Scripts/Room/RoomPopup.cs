@@ -10,7 +10,8 @@ namespace Eden.Room
     /// <summary>방 생성, 참가 팝업의 열기, 닫기, 요청 중 입력 잠금, 안내 문구를 처리합니다.</summary>
     public abstract class RoomPopup : MonoBehaviour
     {
-        [SerializeField] protected RoomClient _client;
+        protected static RoomClient Client => RoomClient.Instance;
+
         [SerializeField] private CanvasGroup _content;
         [SerializeField] private Button _closeButton;
         [SerializeField] private TMP_Text _status;

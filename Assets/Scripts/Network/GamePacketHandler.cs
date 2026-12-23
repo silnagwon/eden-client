@@ -28,6 +28,7 @@ namespace Eden.Network
         void Receive(AttackGuardGuideNotification packet);
         void Receive(MorningAttackResultNotification packet);
         void Receive(NightResultNotification packet);
+        void Receive(PoliceResultNotification packet);
         void Receive(PlayerEliminatedNotification packet);
         void Receive(RoundResultNotification packet);
         void Receive(GameEndedNotification packet);
@@ -140,6 +141,7 @@ namespace Eden.Network
                 AttackGuardGuideNotification p => r => r.Receive(p),
                 MorningAttackResultNotification p => r => r.Receive(p),
                 NightResultNotification p => r => r.Receive(p),
+                PoliceResultNotification p => r => r.Receive(p),
                 PlayerEliminatedNotification p => r => r.Receive(p),
                 RoundResultNotification p => r => r.Receive(p),
                 GameEndedNotification p => r => r.Receive(p),

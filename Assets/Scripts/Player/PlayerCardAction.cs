@@ -9,7 +9,7 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class PlayerCardAction : MonoBehaviour
 {
-    public enum SelectionMode { Morning, Night, MorningReaction, Discard }
+    public enum SelectionMode { Morning, Night, MorningReaction, Discard, Investigate }
 
     private PlayerRegistry _players;
     private PlayerInfo _owner;
@@ -31,6 +31,9 @@ public sealed class PlayerCardAction : MonoBehaviour
     public bool IsReady => HasLocalHand();
     public IReadOnlyList<CardSelectionResult> Selections => _readOnlySelections ??= _selections.AsReadOnly();
     internal bool IsConfigured => _players != null;
+    internal SelectionMode Mode => _mode;
+    // 대상 없이 카드만 고르는 창에서는 다시 눌러 선택을 해제한다.
+    private bool PicksCardOnly => _mode is SelectionMode.Discard or SelectionMode.Investigate;
     internal event Action Ready;
     internal event Action<bool, uint?> GuardDecided;
 
@@ -88,16 +91,38 @@ public sealed class PlayerCardAction : MonoBehaviour
     {
         if (card == null || !_hand.TryGetCard(card.CardInstanceId, out var held) || held != card)
             return;
-        if (_mode == SelectionMode.Discard)
+        if (PicksCardOnly)
         {
             ToggleDiscardSelection(card.CardInstanceId);
             return;
         }
-        try { await TrySelectCardAsync(card.CardInstanceId); }
+        if (card == _selectingCard)
+        {
+            CancelSelection();
+            return;
+        }
+        if (RemoveSelection(card.CardInstanceId)) return;
+        try
+        {
+            if (await TrySelectCardAsync(card.CardInstanceId) is { } chosen) RemoveConflicts(chosen);
+        }
         catch (OperationCanceledException) { }
         catch (PlayerTargetSelection.InvalidatedException exception) { Debug.Log(exception.Message, this); }
         catch (Exception exception) { Debug.LogException(exception, this); }
     }
+
+    // 밤에는 한 장, 아침 공격도 한 장만 낼 수 있으므로 나중에 고른 카드로 바꾼다.
+    private void RemoveConflicts(CardSelectionResult chosen)
+    {
+        if (_mode == SelectionMode.Night)
+            _selections.RemoveAll(selection => selection != chosen);
+        else if (_mode == SelectionMode.Morning && chosen.CardType == CardType.Attack)
+            _selections.RemoveAll(selection => selection != chosen && selection.CardType == CardType.Attack);
+    }
+
+    /// <summary>대상을 고르는 중이거나 이미 고른 카드입니다.</summary>
+    internal bool IsChosen(Card card) => card != null && (card == _selectingCard ||
+        _selections.Any(selection => selection.CardInstanceId == card.CardInstanceId));
 
     private bool HasLocalHand() =>
         this != null && isActiveAndEnabled && _players != null && _players.TryGetLocalPlayer(out var current) &&
@@ -115,7 +140,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         return _mode switch
         {
             SelectionMode.Morning => card is not DefenseCard,
-            SelectionMode.Night => true,
+            SelectionMode.Night or SelectionMode.Investigate => true,
             SelectionMode.MorningReaction => card is DefenseCard,
             SelectionMode.Discard => true,
             _ => false
@@ -128,7 +153,7 @@ public sealed class PlayerCardAction : MonoBehaviour
 
     private bool IsValidSelection(CardSelectionResult selection) =>
         TryGetUsableCard(selection.CardInstanceId, out var card) && card.CardType == selection.CardType &&
-        (_mode != SelectionMode.Discard && PlayerTargetSelection.RequiresTarget(selection.CardType)
+        (!PicksCardOnly && PlayerTargetSelection.RequiresTarget(selection.CardType)
             ? selection.TargetPlayerId is uint id && IsAllowedTarget(selection.CardType, id)
             : !selection.TargetPlayerId.HasValue);
 
@@ -147,8 +172,9 @@ public sealed class PlayerCardAction : MonoBehaviour
     /// <summary>서버가 요구한 초과 장수 안에서 버릴 카드를 선택하거나 선택을 해제합니다.</summary>
     public bool ToggleDiscardSelection(uint id)
     {
-        if (_mode != SelectionMode.Discard || !TryGetUsableCard(id, out var card)) return false;
+        if (!PicksCardOnly || !TryGetUsableCard(id, out var card)) return false;
         if (RemoveSelection(id)) return true;
+        if (_mode == SelectionMode.Investigate) _selections.Clear();
         if (_selections.Count >= _discardLimit) return false;
         _selections.Add(new CardSelectionResult(card.CardType, id));
         return true;
@@ -182,7 +208,7 @@ public sealed class PlayerCardAction : MonoBehaviour
     {
         await Awaitable.MainThreadAsync();
         token.ThrowIfCancellationRequested();
-        if (_mode == SelectionMode.Discard || IsSelecting || _selections.Any(selection => selection.CardInstanceId == id) ||
+        if (PicksCardOnly || IsSelecting || _selections.Any(selection => selection.CardInstanceId == id) ||
             (_mode == SelectionMode.MorningReaction && _selections.Count > 0) ||
             !TryGetUsableCard(id, out var card))
             return null;
@@ -240,7 +266,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         bool validCount = mode switch
         {
             SelectionMode.Morning => _selections.Count(selection => selection.CardType == CardType.Attack) <= 1,
-            SelectionMode.Night or SelectionMode.MorningReaction => _selections.Count == 1,
+            SelectionMode.Night or SelectionMode.MorningReaction or SelectionMode.Investigate => _selections.Count == 1,
             SelectionMode.Discard => _selections.Count <= _discardLimit,
             _ => false,
         };

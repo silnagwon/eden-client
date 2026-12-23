@@ -4830,7 +4830,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f3339f070fc55584194054a78cb759d4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Eden.Room.CreateRoomPopup
-  _client: {fileID: 2047099904}
   _content: {fileID: 354307594}
   _closeButton: {fileID: 657028169}
   _status: {fileID: 485090405}
@@ -6132,7 +6131,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: dba774eb8a5e92b4a84e3721bce9a7f1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Eden.Room.JoinRoomPopup
-  _client: {fileID: 2047099904}
   _content: {fileID: 1084215387}
   _closeButton: {fileID: 721166081}
   _status: {fileID: 390009289}
@@ -7334,69 +7332,63 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1961031405}
   m_CullTransparentMesh: 1
---- !u!1 &2047099903
-GameObject:
+--- !u!1001 &2015755850
+PrefabInstance:
   m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2047099906}
-  - component: {fileID: 2047099905}
-  - component: {fileID: 2047099904}
-  m_Layer: 0
-  m_Name: Network
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &2047099904
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2047099903}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d78038b770f6e4a459c78d722b88a32b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Eden.Room.RoomClient
-  _network: {fileID: 2047099905}
-  _responseTimeout: 10
---- !u!114 &2047099905
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2047099903}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ffa6f402cc907fd90efbebb2913f82ae, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Eden.Network.NetworkManager
-  _host: 127.0.0.1
-  _port: 7777
-  _packetsPerFrame: 64
-  _enableHeartbeat: 0
---- !u!4 &2047099906
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2047099903}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 1907544635191305114, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_Name
+      value: ServerNetwork
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4294998440660049589, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: d2cd79e328f6ff340bd18f91fcdf6e7a, type: 3}
 --- !u!1 &2066303016
 GameObject:
   m_ObjectHideFlags: 0
@@ -7880,15 +7872,15 @@ PrefabInstance:
     - target: {fileID: 1983625648367559616, guid: fcb16b7b5e7d0e44593ce21bd48b7207, type: 3}
       propertyPath: _client
       value: 
-      objectReference: {fileID: 2047099904}
+      objectReference: {fileID: 0}
     - target: {fileID: 2591047974375069138, guid: fcb16b7b5e7d0e44593ce21bd48b7207, type: 3}
       propertyPath: _client
       value: 
-      objectReference: {fileID: 2047099904}
+      objectReference: {fileID: 0}
     - target: {fileID: 2832336262490258693, guid: fcb16b7b5e7d0e44593ce21bd48b7207, type: 3}
       propertyPath: _client
       value: 
-      objectReference: {fileID: 2047099904}
+      objectReference: {fileID: 0}
     - target: {fileID: 9194686398299972244, guid: fcb16b7b5e7d0e44593ce21bd48b7207, type: 3}
       propertyPath: m_Pivot.x
       value: 0.5
@@ -7987,4 +7979,4 @@ SceneRoots:
   - {fileID: 628491694}
   - {fileID: 1948659437}
   - {fileID: 1307685223}
-  - {fileID: 2047099906}
+  - {fileID: 2015755850}

@@ -21,12 +21,16 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
 
     public void Follow(uint playerId)
     {
-        if (_players == null || !_players.TryGetPlayer(playerId, out var player))
+        // 게임 화면에서는 참가자 오브젝트와 자리에 앉은 캐릭터가 따로 있습니다.
+        Component character = null;
+        if (Eden.Game.SeatBoard.Current != null) character = Eden.Game.SeatBoard.Current.Find(playerId);
+        else if (_players != null && _players.TryGetPlayer(playerId, out var player)) character = player;
+        if (character == null)
             throw new InvalidOperationException($"조준경을 표시할 플레이어가 없습니다. ({playerId})");
 
-        _renderers = player.GetComponentsInChildren<SpriteRenderer>();
+        _renderers = character.GetComponentsInChildren<SpriteRenderer>();
         if (_renderers.Length == 0)
-            throw new InvalidOperationException($"{player.name}: 조준경을 표시할 SpriteRenderer가 없습니다.");
+            throw new InvalidOperationException($"{character.name}: 조준경을 표시할 SpriteRenderer가 없습니다.");
 
         Place();
         SortByDepth();
