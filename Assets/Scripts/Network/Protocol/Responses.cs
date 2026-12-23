@@ -87,15 +87,15 @@ namespace Eden.Network.Protocol
     public sealed partial class SynchronizeStateResponse : IServerPacket
     {
         public Result result;
-        public GameState game; // 게임 중이 아니면 null
+        public SyncGameState game; // 게임 중이 아니면 null
     }
 
     [MemoryPackable]
-    public sealed partial class GameState
+    public sealed partial class SyncGameState // 서버의 GameState. Eden.Game.GameState와 구분합니다.
     {
         public uint round;
         public uint cycle;
-        public GamePhase phase;
+        public SyncGamePhase phase;
         public uint secondsLeft; // 아침이면 현재 턴, 밤이면 밤의 남은 시간
         public uint turnPlayerId; // 아침이 아니면 0
         public uint[] turnOrder;

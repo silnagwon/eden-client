@@ -60,7 +60,7 @@ namespace Eden.Network.Protocol
         Citizen = 2,
     }
 
-    public enum GamePhase : byte
+    public enum SyncGamePhase : byte // 서버의 GamePhase. Eden.Game.GamePhase와 구분합니다.
     {
         None = 0,
         Morning = 1,
