@@ -670,6 +670,24 @@ public static class FlowPlayChecks
             Check(!visuals.IsTransitioning && Mathf.Approximately(Vignette(), .25f),
                 "game end resets the presentation");
 
+            // 빈 정산은 직전 패널과 같은 프레임의 표시 예약을 모두 취소해야 한다.
+            var presentation = UnityEngine.Object.FindAnyObjectByType<RoundResultController>();
+            var emptyResult = Report(Team.Citizen, Array.Empty<PlayerScore>());
+            await Send(Room(false), Start(), RoundHealth(1), Settlement(), RoundHealth(2));
+            await Wait(() => presentation.State != PresentationState.Idle);
+            Check(flow.State.Round == 2 && presentation.GetComponentsInChildren<PlayerScoreItem>().Length == 2,
+                "next round preserves previous settlement rows");
+            await Send(emptyResult);
+            Check(presentation.State == PresentationState.Idle && !presentation.GetComponentInChildren<PlayerScoreItem>(),
+                "empty settlement hides the previous round immediately");
+            await Send(RoundHealth(3), Settlement(), RoundHealth(4), emptyResult);
+            await Task.Yield();
+            Check(presentation.State == PresentationState.Idle, "empty settlement clears pending rows");
+            await Send(RoundHealth(5), Settlement());
+            await Wait(() => presentation.State != PresentationState.Idle);
+            await Send(End(new uint[] { 0 }, scores), Room(false));
+            Check(presentation.State == PresentationState.Idle, "next valid settlement recovers and clears on lobby return");
+
             var leaveGameplay = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
             await Wait(() => leaveGameplay.isDone);
 
