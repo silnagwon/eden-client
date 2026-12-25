@@ -1,6 +1,6 @@
 # Eden 클라이언트 TCP 통신
 
-Unity 씬에서 활성 GameObject에 `Eden.Network.NetworkManager`를 붙이고 호출하는 쪽에서 참조를 연결한다. 기본 접속 주소는 `127.0.0.1:7777`이며 Inspector 또는 `ConnectAsync(host, port)`에서 변경할 수 있다. 일반 `ConnectAsync` 연결은 자동 재접속을 하지 않는다. 실제 방과 게임은 아래 복귀 절차를 사용하는 `RoomClient`로 연결한다.
+Unity 씬에서 활성 GameObject에 `Eden.Network.NetworkManager`를 붙이고 호출하는 쪽에서 참조를 연결한다. 접속 주소는 `Assets/ScriptableObject/ServerConfig.asset`에만 적고 Inspector의 **Server**에 연결한다. 에디터에서 메뉴 **Tools > Network > 로컬 서버에 접속**을 켜면 같은 포트의 `127.0.0.1`로 접속한다. 이 선택은 각자의 `UserSettings`에 저장되어 커밋되지 않으며 빌드에는 영향이 없다. 다른 주소는 `ConnectAsync(host, port)`로 직접 지정한다. 일반 `ConnectAsync` 연결은 자동 재접속을 하지 않는다. 실제 방과 게임은 아래 복귀 절차를 사용하는 `RoomClient`로 연결한다.
 
 ## 닉네임 설정 예시
 

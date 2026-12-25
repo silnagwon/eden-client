@@ -26,7 +26,7 @@ namespace Eden.Network
         }
 
         internal Task ConnectWithRecoveryAsync(CancellationToken token) =>
-            ConnectCoreAsync(_host, _port, token, true);
+            ConnectCoreAsync(Server.Host, Server.Port, token, true);
 
         // 종료 직후에는 아직 마지막 패킷을 전달하는 중일 수 있다.
         internal async Task<bool> WaitForRecoveryAsync()
@@ -121,7 +121,7 @@ namespace Eden.Network
                     TcpSession candidate = null;
                     try
                     {
-                        candidate = await TcpSession.ConnectAsync(_host, _port, attempt.Token, _enableHeartbeat);
+                        candidate = await TcpSession.ConnectAsync(_address.Host, _address.Port, attempt.Token, _enableHeartbeat);
                         var snapshot = await OpenSessionAsync(candidate, attempt.Token);
                         attempt.Token.ThrowIfCancellationRequested();
                         if (!candidate.IsConnected) throw new IOException("동기화 중 연결이 종료되었습니다.");
