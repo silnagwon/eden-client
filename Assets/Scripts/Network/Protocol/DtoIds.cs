@@ -14,6 +14,7 @@ namespace Eden.Network.Protocol
         Ready = 1009,
         Kick = 1010,
         Heartbeat = 1011,
+        ResumeSession = 1012,
 
         UseCardMorning = 1101,
         GuardAttackMorning = 1102,
@@ -39,6 +40,7 @@ namespace Eden.Network.Protocol
         Ready = 2009,
         Kick = 2010,
         Heartbeat = 2011,
+        ResumeSession = 2012,
 
         SynchronizeState = 2101,
 

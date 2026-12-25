@@ -7,6 +7,15 @@ namespace Eden.Network.Protocol
     public sealed partial class HeartbeatResponse : IServerPacket { }
 
     [MemoryPackable]
+    public sealed partial class ResumeSessionResponse : IServerPacket
+    {
+        public Result result;
+        public uint playerId;
+        public uint roomId;
+        public byte[] ticket;
+    }
+
+    [MemoryPackable]
     public sealed partial class CreateRoomResponse : IServerPacket
     {
         public Result result;
@@ -124,5 +133,6 @@ namespace Eden.Network.Protocol
         public QuestType questType;
         public uint questTargetPlayerId; // 대상이 없으면 0
         public bool questCompleted;
+        public uint questBonusScore;
     }
 }

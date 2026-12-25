@@ -29,6 +29,7 @@ namespace Eden.Room
         /// <summary>서버가 정한 내 번호입니다. 닉네임을 보내기 전에는 null입니다.</summary>
         public uint? LocalPlayerId { get; private set; }
 
+        public bool IsReconnecting => _network.IsReconnecting;
         public bool IsOwner => CurrentRoom != null && CurrentRoom.ownerId == LocalPlayerId;
 
         /// <summary>방에 들어가거나 방 상태가 바뀔 때마다 알립니다.</summary>
@@ -60,6 +61,8 @@ namespace Eden.Room
             _network.Register<RoomRemovedNotification>(OnRoomRemoved);
             _network.Register<ChatNotification>(OnChat);
             _network.Disconnected += OnDisconnected;
+            _network.Restored += OnRestored;
+            _network.SessionReset += OnReset;
         }
 
         private void OnDisable()
@@ -70,18 +73,30 @@ namespace Eden.Room
             _network.Unregister<RoomRemovedNotification>(OnRoomRemoved);
             _network.Unregister<ChatNotification>(OnChat);
             _network.Disconnected -= OnDisconnected;
+            _network.Restored -= OnRestored;
+            _network.SessionReset -= OnReset;
         }
 
         public Task<List<RoomSummary>> GetRoomsAsync() => RunExclusive(async () =>
         {
-            // 서버는 목록을 나눠 보내고 마지막 조각에 isLast를 표시합니다.
-            var rooms = new List<RoomSummary>();
-            await Request<GetAllRoomResponse>(new GetAllRoomRequest(), response =>
+            // 끊긴 조회만 한 번 재시도한다. 이전 연결에서 받은 일부 페이지는 버린다.
+            for (int attempt = 0; ; attempt++)
             {
-                if (response.rooms != null) rooms.AddRange(response.rooms);
-                return response.isLast;
-            });
-            return rooms;
+                var rooms = new List<RoomSummary>();
+                try
+                {
+                    await Request<GetAllRoomResponse>(new GetAllRoomRequest(), response =>
+                    {
+                        if (response.rooms != null) rooms.AddRange(response.rooms);
+                        return response.isLast;
+                    });
+                    return rooms;
+                }
+                catch when (attempt == 0 && !_network.IsConnected)
+                {
+                    if (!await _network.WaitForRecoveryAsync()) throw;
+                }
+            }
         });
 
         public Task<Result> CreateRoomAsync(CreateRoomRequest request) => RunExclusive(async () =>
@@ -106,8 +121,20 @@ namespace Eden.Room
             return response.result;
         });
 
-        public Task<Result> SetReadyAsync(bool isReady) => RunInRoom(async _ =>
-            (await Request<ReadyResponse>(new ReadyRequest { isReady = isReady })).result);
+        public Task<Result> SetReadyAsync(bool isReady) => RunInRoom(async room =>
+        {
+            var request = new ReadyRequest { isReady = isReady };
+            try { return (await Request<ReadyResponse>(request)).result; }
+            catch when (!_network.IsConnected)
+            {
+                if (!await _network.WaitForRecoveryAsync()) throw;
+                if (CurrentRoom == null || CurrentRoom.roomId != room.roomId) return Result.NotInRoom;
+                if (CurrentRoom.isPlaying) return Result.GameInProgress;
+                var me = Array.Find(CurrentRoom.members, member => member.playerId == LocalPlayerId);
+                if (me == null) return Result.NotInRoom;
+                return me.isReady == isReady ? Result.Ok : (await Request<ReadyResponse>(request)).result;
+            }
+        });
 
         public Task<Result> StartGameAsync() => RunInRoom(async room =>
             (await Request<StartGameResponse>(new StartGameRequest { roomId = room.roomId })).result);
@@ -123,9 +150,12 @@ namespace Eden.Room
         // 방을 나갔거나 연결이 끊긴 뒤 새로 접속하지 않도록 방 안에서만 요청합니다.
         private async Task<Result> RunInRoom(Func<RoomStateNotification, Task<Result>> action)
         {
+            if (!_network.IsConnected) return Result.InvalidState;
+            var connection = _network.Connection;
             await _gate.WaitAsync(destroyCancellationToken);
             try
             {
+                if (!_network.IsConnected || connection != _network.Connection) return Result.InvalidState;
                 return CurrentRoom == null ? Result.NotInRoom : await action(CurrentRoom);
             }
             finally
@@ -136,14 +166,19 @@ namespace Eden.Room
 
         private async Task<T> RunExclusive<T>(Func<Task<T>> action)
         {
+            // 복귀 중 입력이나 기존 연결에서 대기하던 명령을 새 세션에 적용하지 않는다.
+            if (IsReconnecting) throw new InvalidOperationException("서버에 다시 연결하는 중입니다.");
+            var connection = _network.Connection;
             await _gate.WaitAsync(destroyCancellationToken);
             try
             {
+                if (IsReconnecting || (connection != null && connection != _network.Connection))
+                    throw new OperationCanceledException("요청을 시작한 연결이 종료되었습니다.");
                 if (!_network.IsConnected)
                 {
-                    // 원격 종료 직후 남아 있을 수 있는 이전 세션을 정리합니다.
-                    ResetConnection();
-                    await _network.ConnectAsync(destroyCancellationToken);
+                    if (_network.Connection != null)
+                        throw new InvalidOperationException("이전 연결을 정리하고 있습니다.");
+                    await _network.ConnectWithRecoveryAsync(destroyCancellationToken);
                 }
                 return await action();
             }
@@ -195,33 +230,45 @@ namespace Eden.Room
                 completion.TrySetException(new InvalidOperationException("응답 전에 서버 연결이 끊어졌습니다.", error));
 
             _network.Register<T>(OnResponse);
+            void OnSessionReset() => completion.TrySetCanceled();
+            _network.SessionReset += OnSessionReset;
+            _network.Interrupted += OnClosed;
             _network.Disconnected += OnClosed;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
             try
             {
-                await _network.SendAsync(request);
                 var delay = Task.Delay(TimeSpan.FromSeconds(_responseTimeout), timeout.Token);
-                if (await Task.WhenAny(completion.Task, delay) != completion.Task)
+                var send = _network.SendAsync(request);
+                // 큐 대기, 소켓 쓰기, 마지막 응답까지 하나의 제한 시간을 적용한다.
+                if (await Task.WhenAny(send, delay) == send)
                 {
-                    destroyCancellationToken.ThrowIfCancellationRequested();
-                    // 늦은 응답으로 서버와 상태가 어긋나지 않도록 연결을 새로 시작합니다.
-                    ResetConnection();
-                    throw new TimeoutException("서버 응답 시간이 초과되었습니다.");
+                    await send;
+                    if (await Task.WhenAny(completion.Task, delay) == completion.Task)
+                        return await completion.Task;
                 }
-                return await completion.Task;
+                destroyCancellationToken.ThrowIfCancellationRequested();
+                // 늦은 응답으로 서버와 상태가 어긋나지 않도록 연결을 새로 시작합니다.
+                if (!_network.IsReconnecting && !_network.InterruptOnTimeout()) _network.Disconnect();
+                throw new TimeoutException("서버 요청 시간이 초과되었습니다.");
             }
             finally
             {
                 timeout.Cancel();
+                if (completion.Task.IsFaulted) _ = completion.Task.Exception;
                 _network.Unregister<T>(OnResponse);
+                _network.SessionReset -= OnSessionReset;
+                _network.Interrupted -= OnClosed;
                 _network.Disconnected -= OnClosed;
             }
         }
 
-        private void ResetConnection()
+        private void OnReset() => OnDisconnected(null);
+
+        private void OnRestored(NetworkManager.Snapshot snapshot)
         {
-            _network.Disconnect();
-            OnDisconnected(null);
+            if (_nicknameSent || snapshot.Room != null) LocalPlayerId = snapshot.PlayerId;
+            if (snapshot.Room == null) LeaveRoom("재접속했지만 더 이상 방에 참여하고 있지 않습니다.");
+            else OnRoomState(snapshot.Room);
         }
 
         private void OnRoomState(RoomStateNotification state)

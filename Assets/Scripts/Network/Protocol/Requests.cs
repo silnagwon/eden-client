@@ -6,6 +6,13 @@ namespace Eden.Network.Protocol
     [MemoryPackable]
     public sealed partial class HeartbeatRequest : IRequest { }
 
+    // 최초 접속 시 null, 복귀 시 서버가 발급한 메모리 전용 티켓.
+    [MemoryPackable]
+    public sealed partial class ResumeSessionRequest : IRequest
+    {
+        public byte[] ticket;
+    }
+
     [MemoryPackable]
     public sealed partial class ChatRequest : IRequest
     {

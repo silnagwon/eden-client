@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using Eden.Network.Protocol;
 
 namespace Eden.Network
@@ -10,14 +11,18 @@ namespace Eden.Network
     {
         private const int QueueLimit = 256;
         private readonly ConcurrentQueue<(IServerPacket Packet, long Ticks)> _packets = new();
+        private long _lastReceived = Stopwatch.GetTimestamp();
 
         internal bool IsEmpty => _packets.IsEmpty;
+        internal long LastReceived => Interlocked.Read(ref _lastReceived);
 
         internal void Enqueue(IServerPacket packet)
         {
             if (_packets.Count >= QueueLimit)
                 throw new IOException("수신 큐가 가득 찼습니다.");
-            _packets.Enqueue((packet, Stopwatch.GetTimestamp()));
+            long now = Stopwatch.GetTimestamp();
+            Interlocked.Exchange(ref _lastReceived, now);
+            _packets.Enqueue((packet, now));
         }
 
         internal bool TryDequeue(out IServerPacket packet) => TryDequeue(out packet, out _);

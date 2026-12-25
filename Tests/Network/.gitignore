@@ -1,3 +1,4 @@
 !NetworkChecks.csproj
-/bin/
-/obj/
+!ServerProtocol/ServerProtocol.csproj
+bin/
+obj/
