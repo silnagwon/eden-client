@@ -10,11 +10,11 @@ namespace Eden.Network
     [DisallowMultipleComponent]
     public sealed partial class NetworkManager : MonoBehaviour
     {
-        [SerializeField] private string _host = "127.0.0.1";
-        [SerializeField, Range(1, 65535)] private int _port = TcpSession.DefaultPort;
+        [SerializeField] private ServerConfig _server;
         [SerializeField, Min(1)] private int _packetsPerFrame = 64;
         [SerializeField] private bool _enableHeartbeat;
         private readonly MessageDispatcher _dispatcher = new(Debug.LogException);
+        private (string Host, int Port) _address; // 마지막으로 접속한 주소. 재접속은 같은 서버로 한다.
         private CancellationTokenSource _connecting;
         private TcpSession _session;
         private Func<bool> _isCurrent;
@@ -29,8 +29,11 @@ namespace Eden.Network
         // 원격 종료 후에도 이미 수신한 알림은 전달한다. 새 연결 또는 명시적 종료 때만 이전 큐를 비운다.
         internal event Action SessionReset;
 
+        private ServerConfig Server => _server != null ? _server
+            : throw new InvalidOperationException("NetworkManager에 ServerConfig 에셋이 연결되지 않았습니다.");
+
         public Task ConnectAsync(CancellationToken cancellationToken = default) =>
-            ConnectAsync(_host, _port, cancellationToken);
+            ConnectAsync(Server.Host, Server.Port, cancellationToken);
 
         public Task ConnectAsync(string host, int port = TcpSession.DefaultPort,
             CancellationToken cancellationToken = default) => ConnectCoreAsync(host, port, cancellationToken, false);
@@ -42,6 +45,7 @@ namespace Eden.Network
 
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _connecting = attempt;
+            _address = (host, port);
             try
             {
                 var session = await TcpSession.ConnectAsync(host, port, attempt.Token, _enableHeartbeat);

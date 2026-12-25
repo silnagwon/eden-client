@@ -307,7 +307,9 @@ public sealed class NetworkManagerPlayModeTests
         var room = root.AddComponent<RoomClient>();
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(RoomClient).GetField("_network", fields).SetValue(room, _client);
-        typeof(NetworkManager).GetField("_port", fields).SetValue(_client, port);
+        var server = ScriptableObject.CreateInstance<ServerConfig>(); // 기본 주소는 127.0.0.1
+        typeof(ServerConfig).GetField("_port", fields).SetValue(server, port);
+        typeof(NetworkManager).GetField("_server", fields).SetValue(_client, server);
         root.SetActive(true);
         return room;
     }
