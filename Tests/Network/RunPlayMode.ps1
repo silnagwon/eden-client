@@ -13,7 +13,7 @@ if (!(Test-Path "$root/Assets/Packages/MemoryPack.Core.*")) {
 New-Item -ItemType Directory -Force -Path "$assets/Network", "$assets/PlayMode", "$project/ProjectSettings", "$project/Packages" | Out-Null
 Copy-Item "$root/ProjectSettings/ProjectVersion.txt" "$project/ProjectSettings/" -Force
 Copy-Item "$root/Assets/Packages/MemoryPack.*" "$assets/" -Recurse -Force
-Copy-Item "$network/Core", "$network/Protocol", "$network/NetworkManager.cs", "$network/NetworkManager.Reconnect.cs", "$network/GamePacketHandler.cs",
+Copy-Item "$network/Core", "$network/Protocol", "$network/NetworkManager.cs", "$network/NetworkManager.Reconnect.cs", "$network/ServerConfig.cs", "$network/GamePacketHandler.cs",
     "$root/Assets/Scripts/Room/RoomClient.cs", "$root/Assets/Scripts/Player/PlayerProfile.cs",
     "$root/Assets/Scripts/Character/CharacterLook.cs" "$assets/Network/" -Recurse -Force
 Copy-Item "$PSScriptRoot/Unity/*.cs" "$assets/PlayMode/" -Force
