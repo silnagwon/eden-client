@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,7 +65,16 @@ namespace Eden.Network
 
         private async Task RunAsync(NetworkStream stream, bool enableHeartbeat)
         {
-            var send = ObserveAsync(_sender.RunAsync(stream, enableHeartbeat));
+            // Unity에서는 WriteAsync 취소만으로 진행 중인 소켓 I/O가 풀리지 않을 수 있다.
+            using var watchdog = new Timer(_ =>
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (_sender.HasTimedOut(now))
+                    Close(new TimeoutException("TCP 송신 시간이 초과되었습니다."));
+                else if (enableHeartbeat && now - Received.LastReceived >= 20 * Stopwatch.Frequency)
+                    Close(new TimeoutException("20초 동안 서버 응답이 없습니다."));
+            }, null, 250, 250);
+            var send = ObserveAsync(_sender.RunAsync(stream, enableHeartbeat ? Received : null));
             var receive = ObserveAsync(MessageReceiver.RunAsync(stream, Received));
             await Task.WhenAll(send, receive).ConfigureAwait(false);
             _sender.Dispose();

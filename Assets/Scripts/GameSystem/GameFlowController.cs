@@ -39,6 +39,7 @@ namespace Eden.Game
             _playerSync = GetComponent<PlayerStateSync>();
             _requestSender = new CardRequestSender(_handler.Network);
             _handler.Network.SessionReset += ResetSession;
+            _handler.Network.Interrupted += LockInput;
         }
 
         private void OnEnable()
@@ -60,10 +61,19 @@ namespace Eden.Game
             if (Instance != this) return;
             BindCardAction(null);
             _handler.Network.SessionReset -= ResetSession;
+            _handler.Network.Interrupted -= LockInput;
             Instance = null;
             StateChanged = null;
             HandSnapshotChanged = null;
             CardUsed = null;
+        }
+
+        public bool IsReconnecting => _handler.Network.IsReconnecting;
+
+        private void LockInput(Exception _)
+        {
+            _investigating = false;
+            if (_cards != null) _cards.CloseWindow();
         }
 
         public double RemainingSeconds => State.RemainingSeconds(Time.realtimeSinceStartupAsDouble);
@@ -353,6 +363,63 @@ namespace Eden.Game
 
         private void ResetSession() => Publish(new GameState(), GameChange.Session);
 
+        // 재접속 시 누락된 행동을 재생하지 않고, 서버가 확정한 상태를 한 번에 게시한다.
+        void IGamePacketReceiver.Restore(uint playerId, RoomStateNotification room, SyncGameState game)
+        {
+            var next = new GameState { LocalPlayerId = playerId };
+            var changes = GameChange.Restored | GameChange.Participants | GameChange.Action;
+            if (room != null)
+            {
+                next.RoomId = room.roomId;
+                next.RoomName = room.roomName;
+                next.RoomOwnerId = room.ownerId;
+                next.Members = Array.AsReadOnly(room.members.Select(m =>
+                    (m.playerId, m.nickname, m.colorId, m.faceId, m.hatId, m.isReady)).ToArray());
+                next.PlayerIds = Freeze(room.members.Select(m => m.playerId));
+            }
+            if (game != null)
+            {
+                if (!State.IsPlaying || State.RoomId != room.roomId) changes |= GameChange.GameStarted;
+                next.Round = game.round;
+                next.Cycle = game.cycle;
+                next.Phase = game.phase switch
+                {
+                    SyncGamePhase.Morning => GamePhase.Morning,
+                    SyncGamePhase.Night => GamePhase.Night,
+                    _ => GamePhase.Preparing
+                };
+                next.Health = Array.AsReadOnly(game.hps.Select(h => (h.playerId, h.hp)).ToArray());
+                next.PlayerIds = Freeze(game.hps.Select(h => h.playerId));
+                next.Scores = ScoresOf(game.scores);
+                next.TurnOrder = Freeze(game.turnOrder);
+                if (next.Phase == GamePhase.Morning && game.turnPlayerId != 0) next.TurnPlayerId = game.turnPlayerId;
+                next.TimeLimitSeconds = game.secondsLeft;
+                next.StartedAt = _handler.PacketReceivedAt;
+                if (game.pendingAttack is { } attack)
+                {
+                    next.TurnPausedAt = next.StartedAt;
+                    next.PendingAttackTargetId = attack.targetPlayerId;
+                    if (attack.targetPlayerId == playerId)
+                        next.GuardResponseDeadline = _handler.PacketReceivedAt + attack.secondsLeft;
+                }
+                if (game.me is { } me)
+                {
+                    next.Job = me.job;
+                    next.MafiaPlayerIds = Freeze(me.mafiaPlayerIds);
+                    next.DiscardRequired = me.discardCount;
+                    next.IsEndingTurn = me.discardCount > 0;
+                    if (me.nightSubmitted) next.NightSubmission = NightSubmission.Submitted;
+                    if (me.questType != QuestType.None) next.Quest = (me.questType, me.questTargetPlayerId);
+                    if (me.questCompleted) next.CompletedQuest = (me.questType, me.questBonusScore);
+                    if (TryReadHand(new HandUpdatedNotification { cards = me.cards }, out var hand, out _, false))
+                        next.Hand = Array.AsReadOnly(hand);
+                    else next.IsHandSnapshotRejected = true;
+                }
+            }
+            _morningHealSnapshots.Clear();
+            Publish(next, changes, handReceived: true);
+        }
+
         void IGamePacketReceiver.OnDisconnected()
         {
             // 연결 종료 자체는 승패를 의미하지 않는다. 수신이 끝난 결과만 새 세션 전까지 남긴다.
@@ -491,7 +558,7 @@ namespace Eden.Game
             Publish(next, GameChange.None, handReceived: true);
         }
 
-        private bool TryReadHand(HandUpdatedNotification packet, out (uint, CardId)[] hand, out string error)
+        private bool TryReadHand(HandUpdatedNotification packet, out (uint, CardId)[] hand, out string error, bool comparePrevious = true)
         {
             hand = null;
             if (packet.cards == null || Array.Exists(packet.cards, card => card == null))
@@ -508,7 +575,7 @@ namespace Eden.Game
                     error = $"인스턴스 ID 중복 ({card.cardInstanceId})";
                 else if (!CardIdMapping.ToCardType(card.cardId).HasValue)
                     error = $"지원하지 않는 카드 ID ({(short)card.cardId})";
-                else if (previous.TryGetValue(card.cardInstanceId, out var oldCardId) && oldCardId != card.cardId)
+                else if (comparePrevious && previous.TryGetValue(card.cardInstanceId, out var oldCardId) && oldCardId != card.cardId)
                     error = $"같은 인스턴스 ID의 카드 종류 불일치 ({card.cardInstanceId})";
                 else
                     continue;

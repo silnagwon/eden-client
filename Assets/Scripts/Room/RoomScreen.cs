@@ -62,6 +62,13 @@ namespace Eden.Room
             else Hide(Client.PendingNotice);
         }
 
+        private void LateUpdate()
+        {
+            if (_room == null || Client == null) return;
+            _controls.interactable = !_busy && !Client.IsReconnecting;
+            if (Client.IsReconnecting) _status.text = "서버에 다시 연결하는 중입니다.";
+        }
+
         private void OnDisable()
         {
             if (Client == null) return;
@@ -140,7 +147,7 @@ namespace Eden.Room
 
         private async void Run(Func<Task<Result>> request)
         {
-            if (_busy) return;
+            if (_busy || Client.IsReconnecting) return;
             _busy = true;
             _controls.interactable = false;
             try

@@ -149,6 +149,7 @@ namespace Eden.Game
         private string Hint(GameState state, bool participating, bool discarding, bool night, bool investigating,
             bool selecting)
         {
+            if (_flow.IsReconnecting) return "서버에 다시 연결하는 중입니다.";
             if (state.IsPlaying && state.IsLocalParticipant && !participating) return "기절했습니다.\n다음 라운드에 일어납니다.";
             if (selecting) return "대상을 고르세요.\n빈 곳을 누르면 취소합니다.";
             if (_picking != null) return "조사할 사람을 고르세요.";
@@ -206,7 +207,7 @@ namespace Eden.Game
         // 반응 시간이 3초뿐이므로 카드를 찾아 누르게 하지 않고 바로 묻습니다.
         private void AskGuard(GameState state, PlayerCardAction cards)
         {
-            if (!state.GuardResponseDeadline.HasValue)
+            if (_flow.IsReconnecting || !state.GuardResponseDeadline.HasValue)
             {
                 _guardAsked = false;
                 return;

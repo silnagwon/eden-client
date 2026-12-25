@@ -28,6 +28,7 @@ namespace Eden.Network
             RegisterRequest<ReadyRequest>(RequestIds.Ready, OutGame);
             RegisterRequest<KickRequest>(RequestIds.Kick, OutGame);
             RegisterRequest<HeartbeatRequest>(RequestIds.Heartbeat, OutGame);
+            RegisterRequest<ResumeSessionRequest>(RequestIds.ResumeSession, OutGame);
             RegisterRequest<UseCardMorningRequest>(RequestIds.UseCardMorning, InGame);
             RegisterRequest<GuardAttackMorningRequest>(RequestIds.GuardAttackMorning, InGame);
             RegisterRequest<EndTurnRequest>(RequestIds.EndTurn, InGame);
@@ -49,6 +50,7 @@ namespace Eden.Network
             RegisterServerPacket<ReadyResponse>(ResponseIds.Ready, OutGame);
             RegisterServerPacket<KickResponse>(ResponseIds.Kick, OutGame);
             RegisterServerPacket<HeartbeatResponse>(ResponseIds.Heartbeat, OutGame);
+            RegisterServerPacket<ResumeSessionResponse>(ResponseIds.ResumeSession, OutGame);
             RegisterServerPacket<SynchronizeStateResponse>(ResponseIds.SynchronizeState, InGame);
             RegisterServerPacket<RoomStateNotification>(ResponseIds.RoomState, OutGame);
             RegisterServerPacket<KickedNotification>(ResponseIds.Kicked, OutGame);

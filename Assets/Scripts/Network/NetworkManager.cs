@@ -8,7 +8,7 @@ namespace Eden.Network
 {
     /// <summary>Unity 메인 스레드에서 사용합니다. 접속은 ConnectAsync 호출 시 시작합니다.</summary>
     [DisallowMultipleComponent]
-    public sealed class NetworkManager : MonoBehaviour
+    public sealed partial class NetworkManager : MonoBehaviour
     {
         [SerializeField] private string _host = "127.0.0.1";
         [SerializeField, Range(1, 65535)] private int _port = TcpSession.DefaultPort;
@@ -17,8 +17,11 @@ namespace Eden.Network
         private readonly MessageDispatcher _dispatcher = new(Debug.LogException);
         private CancellationTokenSource _connecting;
         private TcpSession _session;
+        private Func<bool> _isCurrent;
         private PacketQueue _received;
+        internal int PacketsPerFrame => Math.Max(1, _packetsPerFrame);
 
+        internal TcpSession Connection => _session;
         public bool IsConnected => _session?.IsConnected == true;
         public event Action<IServerPacket> PacketReceived;
         internal double PacketReceivedAt { get; private set; }
@@ -29,8 +32,10 @@ namespace Eden.Network
         public Task ConnectAsync(CancellationToken cancellationToken = default) =>
             ConnectAsync(_host, _port, cancellationToken);
 
-        public async Task ConnectAsync(string host, int port = TcpSession.DefaultPort,
-            CancellationToken cancellationToken = default)
+        public Task ConnectAsync(string host, int port = TcpSession.DefaultPort,
+            CancellationToken cancellationToken = default) => ConnectCoreAsync(host, port, cancellationToken, false);
+
+        private async Task ConnectCoreAsync(string host, int port, CancellationToken cancellationToken, bool recoverable)
         {
             if (!isActiveAndEnabled || _connecting != null || _session != null)
                 throw new InvalidOperationException("비활성 상태이거나 기존 연결이 남아 있습니다.");
@@ -40,19 +45,36 @@ namespace Eden.Network
             try
             {
                 var session = await TcpSession.ConnectAsync(host, port, attempt.Token, _enableHeartbeat);
-                if (attempt.IsCancellationRequested)
+                try
+                {
+                    attempt.Token.ThrowIfCancellationRequested();
+                    if (recoverable)
+                    {
+                        attempt.CancelAfter(TimeSpan.FromSeconds(6));
+                        await OpenSessionAsync(session, attempt.Token);
+                        attempt.Token.ThrowIfCancellationRequested();
+                    }
+                    Activate(session);
+                }
+                catch
                 {
                     session.Dispose();
-                    throw new OperationCanceledException(attempt.Token);
+                    if (_connecting == attempt) _ticket = null;
+                    throw;
                 }
-                _session = session;
-                _received = session.Received;
                 SessionReset?.Invoke();
             }
             finally
             {
                 if (_connecting == attempt) _connecting = null;
             }
+        }
+
+        private void Activate(TcpSession session)
+        {
+            _session = session;
+            _isCurrent = () => _session == session;
+            _received = session.Received;
         }
 
         public Task SendAsync(IRequest request)
@@ -77,15 +99,16 @@ namespace Eden.Network
             var session = _session;
             if (session == null) return;
 
-            for (int i = 0; i < _packetsPerFrame && _session == session; i++)
+            var isCurrent = _isCurrent;
+            for (int i = 0; i < PacketsPerFrame && _session == session; i++)
             {
                 // 직접 폴링하는 소비자가 있으면 큐를 보존합니다. 원격 종료는 구독자가 없어도 완료합니다.
                 var listeners = PacketReceived;
                 if (!_dispatcher.HasHandlers && listeners == null) break;
                 if (!session.TryDequeue(out var packet, out double queuedSeconds)) break;
                 PacketReceivedAt = Time.realtimeSinceStartupAsDouble - queuedSeconds;
-                _dispatcher.Dispatch(packet);
-                Notify(listeners, packet);
+                _dispatcher.Dispatch(packet, isCurrent);
+                Notify(listeners, packet, isCurrent);
             }
 
             if (_session == session && session.Completion.IsCompleted &&
@@ -93,26 +116,43 @@ namespace Eden.Network
             {
                 // 폴링 중인 마지막 패킷은 새 연결 또는 명시적 종료 전까지 읽을 수 있습니다.
                 _session = null;
-                Notify(Disconnected, session.DisconnectError);
+                _isCurrent = null;
+                if (_ticket != null)
+                {
+                    _received = null;
+                    _ = RecoverAsync(session.DisconnectError);
+                }
+                else Notify(Disconnected, session.DisconnectError);
             }
         }
 
-        private static void Notify<T>(Action<T> listeners, T value)
+        private static void Notify<T>(Action<T> listeners, T value, Func<bool> isCurrent = null)
         {
             if (listeners == null) return;
             foreach (Action<T> handler in listeners.GetInvocationList())
             {
+                if (isCurrent != null && !isCurrent()) break;
                 try { handler(value); }
                 catch (Exception error) { Debug.LogException(error); }
             }
         }
 
+        internal void Abort(Exception error)
+        {
+            Disconnect();
+            Notify(Disconnected, error);
+        }
+
         public void Disconnect()
         {
+            _ticket = null;
+            _recovery?.TrySetResult(false);
+            _recovery = null;
             _connecting?.Cancel();
             _connecting = null;
             _session?.Dispose();
             _session = null;
+            _isCurrent = null;
             _received = null;
             SessionReset?.Invoke();
         }
