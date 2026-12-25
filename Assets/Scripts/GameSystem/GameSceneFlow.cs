@@ -42,7 +42,7 @@ namespace Eden.Game
                 _current = null;
                 Load(GameScene);
             }
-            else if (!state.RoomId.HasValue)
+            else if (!state.RoomId.HasValue || ((changes & GameChange.Restored) != 0 && !state.IsPlaying))
             {
                 // 직접 나갔거나, 내보내졌거나, 연결이 끊겼습니다. 이유는 방 화면에서 안내합니다.
                 Load(RoomScene);

@@ -9,7 +9,7 @@ namespace Eden.Game
     public enum GamePhase { Waiting, Preparing, Morning, Night, RoundResult, Ended }
 
     // 개인별 승인 응답이 없으므로 전송 완료를 제출 성공으로 표시하지 않는다.
-    public enum NightSubmission { None, CardsPending, NoCardPending }
+    public enum NightSubmission { None, CardsPending, NoCardPending, Submitted }
 
     [Flags]
     public enum GameChange
@@ -44,6 +44,7 @@ namespace Eden.Game
         GuardResponse = 1 << 26,
         NightCardResult = 1 << 27,
         PoliceResult = 1 << 28,
+        Restored = 1 << 29,
     }
 
     /// <summary>대기실 명단이나 다음 게임에 영향을 받지 않는 종료 시점의 공개 결과.</summary>

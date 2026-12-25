@@ -56,11 +56,12 @@ namespace Eden.Network
             }
         }
 
-        internal void Dispatch(IServerPacket packet)
+        internal void Dispatch(IServerPacket packet, Func<bool> isCurrent = null)
         {
             if (!_handlers.TryGetValue(packet.GetType(), out var handlers)) return;
             foreach (var handler in handlers)
             {
+                if (isCurrent != null && !isCurrent()) break;
                 try { handler.Invoke(packet); }
                 catch (Exception error) { _onError(error); }
             }

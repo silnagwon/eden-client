@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <BackendDir Condition="'$(BackendDir)' == ''">../../../../eden-backend/ConsoleApp1/eden-backend</BackendDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- DTO 검증이 Room 등을 참조하므로 서버 소스는 클라이언트 CardType과 분리해 컴파일합니다. -->
+    <PackageReference Include="MemoryPack" Version="1.22.0" />
+    <Compile Include="$(BackendDir)/core/**/*.cs;$(BackendDir)/card/**/*.cs;$(BackendDir)/ingame/**/*.cs;$(BackendDir)/outgame/**/*.cs;$(BackendDir)/player/**/*.cs" />
+    <InternalsVisibleTo Include="NetworkChecks" />
+  </ItemGroup>
+</Project>

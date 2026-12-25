@@ -28,7 +28,7 @@ Server.IPacket ReadRequest(byte[] frame)
 
 IRequest[] requests =
 {
-    new HeartbeatRequest(), new GetAllRoomRequest(),
+    new HeartbeatRequest(), new ResumeSessionRequest { ticket = new byte[32] }, new GetAllRoomRequest(),
     new CreateRoomRequest { roomName = "테스트 방", maxPlayers = 6, specialRole = new SpecialRole { mafiaCount = 1 } },
     new JoinRoomRequest { roomId = 1 }, new ExitRoomRequest { roomId = 1 },
     new RemoveRoomRequest { roomId = 1 }, new CustomizeCharacterRoomRequest { colorId = 1, faceId = 2, hatId = 3 },
@@ -220,7 +220,7 @@ Console.WriteLine("Dispatcher OK: routing, duplicates, mutation, unsubscribe, ex
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(55));
 var token = deadline.Token;
 
 async Task Exercise(Func<TcpSession, NetworkStream, Task> test, bool enableHeartbeat = false)
@@ -339,3 +339,51 @@ try
 }
 catch (OperationCanceledException) { }
 Console.WriteLine("TCP loopback OK: FIFO, split/coalesced frames, EOF, invalid input, queue limit, heartbeat, reconnect, cancellation, shutdown");
+
+async Task CheckStalledWriter()
+{
+    using var slow = new TcpListener(IPAddress.Loopback, 0);
+    slow.Server.ReceiveBufferSize = 4096;
+    slow.Start();
+    using var session = await TcpSession.ConnectAsync("127.0.0.1", ((IPEndPoint)slow.LocalEndpoint).Port, token);
+    using var peer = await slow.AcceptTcpClientAsync(token);
+    // 상대가 읽지 않아 송신 버퍼가 찰 때까지 한 건씩 보내고 뒤에 한 건을 더 대기시킨다.
+    var request = new ChatRequest { message = new string('x', 7000) };
+    for (int i = 0; i < 4096; i++)
+    {
+        var write = session.SendAsync(request);
+        if (await Task.WhenAny(write, Task.Delay(250, token)) == write)
+        {
+            await write;
+            continue;
+        }
+        var queued = session.SendAsync(request);
+        await session.Completion.WaitAsync(TimeSpan.FromSeconds(13), token);
+        Check(session.DisconnectError is TimeoutException &&
+            write.Exception?.InnerException is TimeoutException && queued.Exception?.InnerException is TimeoutException,
+            "정체된 송신과 후속 요청 종료");
+        return;
+    }
+    throw new Exception("송신 정체 재현 실패");
+}
+
+async Task CheckHeartbeatDeadline()
+{
+    await Exercise(async (session, stream) =>
+    {
+        var heartbeat = PacketRegistry.Serialize(new HeartbeatRequest());
+        var frame = new byte[heartbeat.Length];
+        await stream.ReadExactlyAsync(frame, token);
+        Check(frame.SequenceEqual(heartbeat), "하트비트 수신");
+        await stream.WriteAsync(registry.Serialize(new Responses.HeartbeatResponse()), token);
+        // 최초 접속 기준 20초는 지나도 마지막 정상 수신 후 20초 전에는 유지되어야 한다.
+        await Task.Delay(TimeSpan.FromSeconds(16), token);
+        Check(session.IsConnected && session.TryDequeue(out var packet) && packet is HeartbeatResponse,
+            "메인 스레드 소비 전 하트비트 응답 반영");
+        await session.Completion.WaitAsync(TimeSpan.FromSeconds(7), token);
+        Check(session.DisconnectError is TimeoutException, "하트비트 무응답 종료");
+    }, enableHeartbeat: true);
+}
+
+await Task.WhenAll(CheckStalledWriter(), CheckHeartbeatDeadline());
+Console.WriteLine("TCP deadlines OK: blocked writer, queued write, heartbeat renewal and timeout");
