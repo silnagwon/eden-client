@@ -19,17 +19,40 @@ namespace Eden.Game
         // 중간에 나간 사람이 있어도 다른 사람의 자리는 옮기지 않습니다.
         private readonly Dictionary<uint, (SeatView Seat, SeatTag Tag)> _players = new();
         private GameFlowController _flow;
+        private Camera _camera;
+        private float _baseSize;
+        private bool _opponentHealthVisible;
 
         private void Awake()
         {
             Current = this;
+            _camera = Camera.main;
+            if (_camera != null) _baseSize = _camera.orthographicSize;
+            FitTable();
             _tagTemplate.gameObject.SetActive(false);
             foreach (var seat in _seats) seat.gameObject.SetActive(false);
         }
 
-        private void OnEnable()
+        private void Update()
         {
-            _flow = GameFlowController.Instance;
+            if (!ReferenceEquals(_flow, GameFlowController.Instance)) BindFlow(GameFlowController.Instance);
+            FitTable();
+        }
+
+        // CanvasScaler.Expand와 같은 비율로 월드 좌석과 테이블의 간격을 유지한다.
+        private void FitTable()
+        {
+            if (_camera == null || !_camera.orthographic || _camera.aspect <= 0f) return;
+            float size = _baseSize * Mathf.Max(1f, (16f / 9f) / _camera.aspect);
+            if (!Mathf.Approximately(_camera.orthographicSize, size)) _camera.orthographicSize = size;
+        }
+
+        private void OnEnable() => BindFlow(GameFlowController.Instance);
+
+        private void BindFlow(GameFlowController flow)
+        {
+            if (_flow != null) _flow.StateChanged -= OnStateChanged;
+            _flow = flow;
             if (_flow == null) return;
             _flow.StateChanged += OnStateChanged;
             Refresh(_flow.State, animate: false);
@@ -47,7 +70,24 @@ namespace Eden.Game
 
         public SeatView Find(uint playerId) => _players.TryGetValue(playerId, out var entry) ? entry.Seat : null;
 
-        private void OnStateChanged(GameChange changes, GameState state) => Refresh(state, animate: true);
+        internal bool ContainsHealth(Vector2 point, Camera camera)
+        {
+            foreach (var entry in _players.Values)
+                if (entry.Tag.ContainsHealth(point, camera)) return true;
+            return false;
+        }
+
+        public void SetOpponentHealthVisible(bool visible)
+        {
+            if (_opponentHealthVisible == visible) return;
+            _opponentHealthVisible = visible;
+            foreach (var entry in _players.Values) entry.Tag.SetHealthVisible(visible);
+        }
+
+        private void OnStateChanged(GameChange changes, GameState state)
+        {
+            if (changes != GameChange.Timer) Refresh(state, animate: true);
+        }
 
         private void Refresh(GameState state, bool animate)
         {
@@ -65,7 +105,7 @@ namespace Eden.Game
                 foreach (var member in state.Members)
                     if (member.PlayerId == id) seat.Show(new CharacterLook(member.HatId, member.FaceId, member.ColorId));
                 seat.SetFainted(state.IsFainted(id), animate);
-                tag.Show(state, id);
+                tag.Show(state, id, _opponentHealthVisible);
             }
         }
 

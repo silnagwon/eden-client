@@ -13,6 +13,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 public static class FlowPlayChecks
 {
@@ -432,6 +433,88 @@ public static class FlowPlayChecks
                 (drawn == null || !drawn.gameObject.activeSelf), "same snapshot retries failed rendering and removes missing card on success");
 
             var attack = hand.PlayerHands[1];
+            var hud = UnityEngine.Object.FindAnyObjectByType<GameHud>();
+            var drops = hud.GetComponent<CardDropResolver>();
+            var controls = hud.transform.Find("Hud/SafeArea/Actions");
+            var finish = controls.Find("SkipButton").GetComponent<Button>();
+            var discard = controls.Find("DiscardConfirm").GetComponent<Button>();
+            var profile = (RectTransform)hud.GetComponentInChildren<ProfileCardView>().transform;
+            Vector2 myself = Camera.main.WorldToScreenPoint(profile.TransformPoint(profile.rect.center));
+            var bodyBounds = SeatBoard.Current.Find(2).GetComponentsInChildren<SpriteRenderer>().Single(x => x.name == "Body").bounds;
+            Vector2 opponent = Camera.main.WorldToScreenPoint(bodyBounds.center + Vector3.up * bodyBounds.extents.y * .66f);
+            var pointer = new PointerEventData(EventSystem.current) { pointerId = 42 };
+            void BeginDrop(Card card, bool allowed = true)
+            {
+                pointer.position = myself;
+                pointer.eligibleForClick = true;
+                ExecuteEvents.Execute(card.gameObject, pointer, ExecuteEvents.beginDragHandler);
+                Check(drops.IsDragging == allowed && (!allowed || !pointer.eligibleForClick), $"drag {card.CardType} allowed={allowed}");
+            }
+            void Release(Card card, Vector2 point)
+            {
+                pointer.position = point;
+                ExecuteEvents.Execute(card.gameObject, pointer, ExecuteEvents.dragHandler);
+                ExecuteEvents.Execute(card.gameObject, pointer, ExecuteEvents.endDragHandler);
+                ExecuteEvents.Execute(card.gameObject, pointer, ExecuteEvents.endDragHandler);
+                Check(!drops.IsDragging && !hud.transform.Find("DragVisual").gameObject.activeSelf, "drop cleaned");
+            }
+            void Drop(Card card, Vector2 point)
+            {
+                BeginDrop(card);
+                Release(card, point);
+            }
+            void ClickCard(Card card, bool right = false)
+            {
+                var click = new PointerEventData(EventSystem.current)
+                {
+                    button = right ? PointerEventData.InputButton.Right : PointerEventData.InputButton.Left
+                };
+                ExecuteEvents.Execute(card.gameObject, click, ExecuteEvents.pointerClickHandler);
+            }
+            Canvas.ForceUpdateCanvases();
+            Check(!controls.Find("UseButton") && !discard.gameObject.activeSelf, "only phase actions visible");
+            ClickCard(attack);
+            ClickCard(original);
+            BeginDrop(hand.PlayerHands[2], false);
+            Drop(attack, myself);
+            Check(!action.IsSelecting && action.Selections.Count == 0, "no normal click, self attack or morning defense");
+            Drop(attack, opponent);
+            Drop(original, myself);
+            var healCard = hand.PlayerHands[3];
+            Drop(healCard, opponent);
+            Drop(healCard, myself);
+            Drop(attack, Vector2.one);
+            await Wait(() => finish.GetComponentInChildren<TMPro.TMP_Text>().text.StartsWith("3장"));
+            Check(action.Selections.Select(c => c.CardInstanceId).SequenceEqual(new uint[] { 73, 71, 75 }) &&
+                action.Selections[0].TargetPlayerId == 2 && !action.Selections[1].TargetPlayerId.HasValue &&
+                action.Selections[2].TargetPlayerId == 0 && peer.Available == 0 && hand.PlayerHands.Count == 4,
+                "ordered drops preserve target on invalid release, retarget in place and stay off wire");
+            Check(attack.transform.Find("PlanBadge").GetComponentInChildren<TMPro.TMP_Text>().text.StartsWith("1 · ") &&
+                original.transform.Find("PlanBadge").GetComponentInChildren<TMPro.TMP_Text>().text.Contains("보급"),
+                "plan badges show order and no-target use");
+            ClickCard(original, true);
+            await Wait(() => !original.transform.Find("PlanBadge").gameObject.activeSelf);
+            Check(action.Selections.Count == 2, "right click removes one plan");
+            await Send(HandSnapshot((71, CardId.DistributionCard), (73, CardId.AttackCard), (74, CardId.DefenseCard),
+                (75, CardId.HealCard), (79, CardId.AttackCard)));
+            Drop(hand.PlayerHands[4], opponent);
+            Check(action.Selections.Select(c => c.CardInstanceId).SequenceEqual(new uint[] { 75, 79 }), "new attack replaces old");
+            await Send(nextHand);
+            Check(action.Selections.Single().CardInstanceId == 75, "removed planned card pruned");
+            ClickCard(healCard, true);
+            Drop(attack, opponent);
+            await Wait(() => finish.GetComponentInChildren<TMPro.TMP_Text>().text.StartsWith("1장"));
+            same.SetTargetable(false);
+            finish.onClick.Invoke();
+            Check(action.Selections.Count == 0 && !flow.State.IsEndingTurn && peer.Available == 0,
+                "invalid target pruned without turning a stale confirmation into an empty end turn");
+            await Wait(() => finish.GetComponentInChildren<TMPro.TMP_Text>().text == "턴 종료");
+            same.SetTargetable(true);
+            BeginDrop(original);
+            await Send(HandSnapshot((73, CardId.AttackCard), (74, CardId.DefenseCard), (75, CardId.HealCard)));
+            Check(!drops.IsDragging && peer.Available == 0, "active hand removal cancels drag");
+            await Send(nextHand);
+            original = hand.PlayerHands[0];
             var attackUI = UnityEngine.Object.FindFirstObjectByType<AttackSelectionUI>();
             var targeting = action.TrySelectCardAsync(73);
             attackUI.GetComponentsInChildren<Button>().Single(button => button.name is "PlayerButton(Clone)" or "TargetMarker(Clone)").onClick.Invoke();
@@ -494,6 +577,12 @@ public static class FlowPlayChecks
             await Send(Frame(3110,new DiscardRequiredNotification{count=2}));
             Check(flow.CanDiscard && !flow.CanAct && !flow.CanEndTurn && !flow.State.IsRequestPending &&
                 flow.State.IsEndingTurn && action.IsWindowOpen, "discard window opens from server prompt");
+            await Wait(() => discard.gameObject.activeInHierarchy);
+            BeginDrop(original, false);
+            ClickCard(original);
+            discard.onClick.Invoke();
+            Check(action.Selections.Count == 1 && peer.Available == 0 && !flow.State.IsRequestPending, "partial discard UI blocked");
+            ClickCard(original);
             foreach (var badDiscard in new[] { Array.Empty<uint>(), new uint[] { 71, 71 }, new uint[] { 999 }, new uint[] { 71, 72, 73 } })
                 Check((await flow.TrySendDiscardAsync(badDiscard)).Status == CardSendStatus.InvalidRequest &&
                     !flow.State.IsRequestPending && peer.Available == 0, "invalid discard stays off the wire");
@@ -505,8 +594,12 @@ public static class FlowPlayChecks
             Check(flow.State.IsRequestPending,"duplicate discard prompt preserves current request");
             await Send(SupplyHand(71));
             Check(flow.State.DiscardRequired==1 && flow.CanDiscard && !flow.CanEndTurn && hand.PlayerHands.Count == 1 &&
-                flow.State.StartedAt==turnTime && (await flow.TrySendDiscardAsync(new uint[] { 71 })).Status == CardSendStatus.Sent,
+                flow.State.StartedAt==turnTime,
                 "partial discard retains turn clock and enables the remaining discard");
+            ClickCard(original);
+            await Wait(() => discard.interactable);
+            discard.onClick.Invoke();
+            discard.onClick.Invoke();
             await ExpectFrame(Frame(1106, new DiscardCardRequest { cardInstanceIds = new uint[] { 71 } }), "discard 71");
             await Send(Hand());
             Check(flow.State.DiscardRequired==0 && !flow.CanDiscard && !flow.CanAct &&
@@ -561,8 +654,18 @@ public static class FlowPlayChecks
                 flow.State.Phase==GamePhase.Morning && !action.IsWindowOpen && !flow.CanAct &&
                 action.Selections.Count == 0 && !await flow.TryEndTurnAsync() && peer.Available==0,
                 "unscaled countdown clears staged cards without advancing or sending");
+            await Send(Turn(2, 5), Turn(0, 2), SupplyHand(71, 72), Frame(3110, new DiscardRequiredNotification { count = 2 }));
+            await Wait(() => discard.gameObject.activeInHierarchy && flow.CanDiscard);
+            ClickCard(hand.PlayerHands[0]);
+            ClickCard(hand.PlayerHands[1]);
+            await Wait(() => discard.interactable);
+            await Wait(() => flow.State.SecondsLeft == 0 && !discard.interactable);
+            discard.onClick.Invoke();
+            Check(!flow.CanDiscard && !action.IsWindowOpen && hand.PlayerHands.Count == 2 && peer.Available == 0,
+                "discard timeout does not submit, end or modify the server hand");
             await Send(Night(8,2),Morning(8,3),Turn(0,9),SupplyHand(71));
-            Check(await flow.TryEndTurnAsync(), "new turn permits another end request");
+            finish.onClick.Invoke();
+            Check(flow.State.IsEndingTurn, "empty plan uses regular end");
             await ExpectEndTurn();
             await Send(Night(8,3), HandSnapshot((71, CardId.DistributionCard), (uint.MaxValue, CardId.DefenseCard)));
             Check(visuals.IsTransitioning, "night starts a visual transition while the hand is updated");
@@ -579,9 +682,26 @@ public static class FlowPlayChecks
                 !await flow.TryUseNoCardNightAsync() && !flow.TryPrepareNightCardSubmission(out _, out _) && peer.Available == 0,
                 "night payload reserves submission and blocks duplicate cards and pass without writing a request");
             flow.FinishRequest(cardTicket);
-            Check(await action.TrySelectCardAsync(uint.MaxValue) != null &&
-                (await flow.TrySendNightCardsAsync()).Status == CardSendStatus.Sent && hand.PlayerHands.Count == 2,
-                "night wire send uses one selected card and waits for the server snapshot");
+            int attempts = 0;
+            try
+            {
+                senderField.SetValue(flow, new CardRequestSender(_ =>
+                {
+                    attempts++;
+                    return Task.FromException(new System.IO.IOException("night test write failure"));
+                }));
+                Drop(hand.PlayerHands[0], myself);
+                await Wait(() => flow.CanSubmitNight);
+                Check(attempts == 1 && peer.Available == 0 && hand.PlayerHands.Count == 2, "failed night drop unlocks without retry");
+            }
+            finally { senderField.SetValue(flow, realSender); }
+            Drop(hand.PlayerHands[1], opponent);
+            Check(peer.Available == 0 && flow.CanSubmitNight, "night defense rejects world target");
+            Drop(hand.PlayerHands[1], myself);
+            BeginDrop(hand.PlayerHands[0], false);
+            finish.onClick.Invoke();
+            Check(flow.State.NightSubmission == NightSubmission.CardsPending && !flow.CanSubmitNight && hand.PlayerHands.Count == 2,
+                "night drop reserves one slot, blocks pass and awaits hand");
             await ExpectFrame(Frame(1104, new UseCardNightRequest { cardDatas = new[] { new CardUseData { cardInstanceId = uint.MaxValue } } }), "night cards");
             await Send(Night(8,3), SupplyHand(71));
             Check(flow.State.NightSubmission == NightSubmission.CardsPending && !action.IsWindowOpen &&
@@ -610,7 +730,7 @@ public static class FlowPlayChecks
                 !doctor.IsTargetable && doctor.PayerHp == 0 && flow.State.LastNightCards.FaintedPlayerIds.SequenceEqual(new uint[] { 0 }) &&
                 flow.State.LastNightCards.Effects.Single().Type == NightEffectType.Looted && hand.TryGetCard(71, out _) &&
                 same.PlayerHands.Count == 0, "night result updates HP and fainted state once and does not change private hands");
-            await Send(Settlement(),RoundHealth(9),Job(9),Morning(9),Turn(0,9),
+            await Send(Settlement(),RoundHealth(9),Job(9),Morning(9),Turn(0,90),
                 HandSnapshot((71, CardId.DistributionCard), (76, CardId.LootCard), (77, CardId.DefenseCard)));
             await Send(RoundHealth(9), NightCards(8,3,0));
             Check(doctor.PayerHp == 4 && !doctor.IsFainted && doctor.IsTargetable && flow.State.LastNightCards == null,
@@ -620,13 +740,19 @@ public static class FlowPlayChecks
                 settled.State.NightSubmission==NightSubmission.None && !settled.State.IsRequestPending &&
                 settled.State.SecondsLeft==0 && !settled.State.StartedAt.HasValue && action.IsWindowOpen,
                 "settlement clears night before next round restores morning action");
-            var lootUI = UnityEngine.Object.FindFirstObjectByType<LootSelectionUI>();
-            Check(await action.TrySelectCardAsync(71) != null, "morning supply selected for wire send");
-            var looting = action.TrySelectCardAsync(76);
-            lootUI.GetComponentsInChildren<UnityEngine.UI.Button>().Single(button => button.name is "PlayerButton(Clone)" or "TargetMarker(Clone)").onClick.Invoke();
-            Check((await looting)?.TargetPlayerId == 2 && (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.Sent &&
-                (await flow.TrySendMorningCardsAsync()).Status == CardSendStatus.InvalidRequest && hand.PlayerHands.Count == 3,
-                "morning batch sends once and keeps the hand until the server updates it");
+            var untilReady = DateTime.UtcNow.AddSeconds(60);
+            while (!finish.interactable && DateTime.UtcNow < untilReady) await Task.Yield();
+            Check(finish.interactable && finish.gameObject.activeInHierarchy, "settlement releases the next turn");
+            Drop(hand.PlayerHands[1], myself);
+            Check(action.Selections.Count == 0 && !action.IsSelecting, "self loot rejected");
+            Drop(hand.PlayerHands[0], myself);
+            Drop(hand.PlayerHands[1], opponent);
+            await Wait(() => finish.GetComponentInChildren<TMPro.TMP_Text>().text.StartsWith("2장"));
+            Check(peer.Available == 0 && action.Selections.Count == 2, "morning plans await confirmation");
+            finish.onClick.Invoke();
+            finish.onClick.Invoke();
+            Check(flow.State.IsRequestPending && flow.State.IsEndingTurn && hand.PlayerHands.Count == 3 &&
+                action.Selections.Count == 0, "one morning batch and no local consumption");
             await ExpectFrame(Frame(1101, new UseCardMorningRequest { cardDatas = new[]
             {
                 new CardUseData { cardInstanceId = 71 }, new CardUseData { cardInstanceId = 76, targetPlayerId = 2 },
@@ -643,7 +769,21 @@ public static class FlowPlayChecks
                 flow.State.TimeLimitSeconds==6 && !action.IsWindowOpen, "next turn releases pending end request");
             await Send(MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
             await Wait(() => action.IsSelecting);
-            DefenseButton("Confirm").onClick.Invoke();
+            GameObject TopHit(Transform target)
+            {
+                Canvas.ForceUpdateCanvases();
+                var rect = (RectTransform)target;
+                var point = Camera.main.WorldToScreenPoint(rect.TransformPoint(rect.rect.center));
+                var hits = new List<RaycastResult>();
+                EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = point }, hits);
+                return hits.FirstOrDefault().gameObject;
+            }
+            var confirm = DefenseButton("Confirm");
+            var decline = DefenseButton("Cancel");
+            Check(TopHit(confirm.transform)?.GetComponentInParent<Button>() == confirm &&
+                TopHit(decline.transform)?.GetComponentInParent<Button>() == decline,
+                "guard buttons take priority over the wire");
+            confirm.onClick.Invoke();
             await Wait(() => !action.IsSelecting);
             Check(hand.TryGetCard(77, out _) && flow.State.IsRequestPending,
                 "guard acceptance sends the owned defense instance and waits for hand update");
@@ -651,6 +791,14 @@ public static class FlowPlayChecks
             await Send(SupplyHand(71), MorningAttack(2, 0, true, 4));
             Check(!hand.TryGetCard(77, out _) && flow.State.MorningAttack is { Blocked: true } && doctor.PayerHp == 4 &&
                 !flow.State.IsRequestPending && !action.IsWindowOpen, "server snapshot consumes defense and result records the block");
+            var gear = hud.transform.Find("Hud/SafeArea/SettingsButton");
+            var shield = UnityEngine.Object.FindAnyObjectByType<WireDefenseView>().transform.Find("Stage");
+            await Task.Yield();
+            Check(shield.gameObject.activeInHierarchy && TopHit(gear) == shield.gameObject &&
+                TopHit(hand.PlayerHands[0].transform) == shield.gameObject,
+                "wire result blocks clicks through to settings and cards");
+            await Wait(() => !shield.gameObject.activeSelf);
+            Check(TopHit(gear)?.GetComponentInParent<Button>() == gear.GetComponent<Button>(), "settings hit restored after guard result");
             await Send(Night(9), Morning(9,2), Turn(2), HandSnapshot((78, CardId.DefenseCard)),
                 MorningUse(2, CardId.AttackCard, 0, 4), GuardGuide());
             await Wait(() => action.IsSelecting);
@@ -693,12 +841,22 @@ public static class FlowPlayChecks
             await Send(RoundHealth(3), Settlement(), RoundHealth(4), emptyResult);
             await Task.Yield();
             Check(presentation.State == PresentationState.Idle, "empty settlement clears pending rows");
-            await Send(RoundHealth(5), Settlement());
+            var jobCard = host.transform.Find("Overlay/JobCard").gameObject;
+            var banner = host.transform.Find("Overlay/Banner").gameObject;
+            var effects = host.transform.Find("Overlay/Effects");
+            await Send(RoundHealth(5), Job(5), Morning(5), Turn(0));
+            await Wait(() => jobCard.activeInHierarchy);
+            await Send(Settlement());
+            Check(!jobCard.activeSelf && !banner.activeSelf, "settlement cancels job reveal and queued turn banners");
             await Wait(() => presentation.State != PresentationState.Idle);
             Check(!placeholder.activeSelf, "score presentation replaces the temporary round dialog");
             await Send(End(new uint[] { 0 }, scores), Room(false));
             Check(presentation.State == PresentationState.Idle && placeholder.activeInHierarchy &&
                 placeholder.GetComponentInChildren<Button>(), "final result keeps the return button and hides round scores");
+
+            Check(!jobCard.activeSelf && !banner.activeSelf && !effects.GetComponentsInChildren<UnityEngine.UI.Image>().Any() &&
+                host.transform.Find("Hud/SafeArea/Phase/CycleText").GetComponent<TMPro.TMP_Text>().text == "게임 종료",
+                "room notification keeps end label and leaves no stale overlays behind the result");
 
             var leaveGameplay = EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
             await Wait(() => leaveGameplay.isDone);

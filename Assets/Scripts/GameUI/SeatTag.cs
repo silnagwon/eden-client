@@ -1,18 +1,15 @@
 using Eden.Network.Protocol;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Eden.Game
 {
     /// <summary>캐릭터 머리 위의 이름, 체력, 차례 표시입니다.</summary>
     public sealed class SeatTag : MonoBehaviour
     {
-        private const int MaxHearts = 5;
-
+        [SerializeField] private RectTransform _turnStatus;
         [SerializeField] private TMP_Text _name;
-        [SerializeField] private Image[] _hearts;
-        [SerializeField] private TMP_Text _extraHp;
+        [SerializeField] private HealthView _health;
         [SerializeField] private RectTransform _turnArrow;
         [Tooltip("마피아 동료거나 조사로 알아낸 직업")]
         [SerializeField] private TMP_Text _note;
@@ -23,23 +20,27 @@ namespace Eden.Game
 
         private SeatView _seat;
         private Vector2 _arrowRest;
+        private bool _local;
 
         private void Awake() => _arrowRest = _turnArrow.anchoredPosition;
 
         public void Follow(SeatView seat) => _seat = seat;
 
-        public void Show(GameState state, uint playerId)
+        public void SetHealthVisible(bool visible) => _health.SetVisible(visible && !_local);
+
+        internal bool ContainsHealth(Vector2 point, Camera camera) => _health.isActiveAndEnabled &&
+            RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_health.transform, point, camera);
+
+        public void Show(GameState state, uint playerId, bool showHealth)
         {
-            bool local = state.LocalPlayerId == playerId;
+            _local = state.LocalPlayerId == playerId;
             _name.text = state.NicknameOf(playerId);
-            _name.color = local ? _localColor : _nameColor;
+            _name.color = _local ? _localColor : _nameColor;
             _turnArrow.gameObject.SetActive(state.TurnPlayerId == playerId);
 
-            bool known = state.TryGetHp(playerId, out uint hp);
-            for (int i = 0; i < _hearts.Length; i++) _hearts[i].gameObject.SetActive(known && i < hp);
-            _extraHp.text = known && hp > MaxHearts ? $"+{hp - MaxHearts}" : known && hp == 0 ? "기절" : string.Empty;
-            _extraHp.gameObject.SetActive(_extraHp.text.Length > 0);
-            ShowNote(state, playerId, local);
+            if (!_local) _health.Show(state.TryGetHp(playerId, out uint hp) ? hp : null);
+            SetHealthVisible(showHealth);
+            ShowNote(state, playerId, _local);
         }
 
         private void ShowNote(GameState state, uint playerId, bool local)
@@ -48,6 +49,7 @@ namespace Eden.Game
             if (!local && state.Job == PlayerJob.MAFIA)
                 foreach (uint id in state.MafiaPlayerIds)
                     if (id == playerId) SetNote("마피아", _mafiaColor);
+            if (state.Job != PlayerJob.POLICE) return;
             foreach (var (id, isMafia) in state.PoliceResults)
                 if (id == playerId) SetNote(isMafia ? "마피아" : "마피아 아님", isMafia ? _mafiaColor : _innocentColor);
         }
@@ -63,9 +65,27 @@ namespace Eden.Game
             var world = Camera.main;
             if (_seat == null || world == null) return;
             var canvas = GetComponentInParent<Canvas>().rootCanvas;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform.parent,
+            var parent = (RectTransform)transform.parent;
+            var rect = (RectTransform)transform;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(parent,
                 world.WorldToScreenPoint(_seat.TagPosition), canvas.worldCamera, out var point);
-            transform.localPosition = point;
+
+            // 태그는 아래쪽 중앙을 기준으로 한다. 이름·메모·체력을 한 묶음으로 제한한다.
+            var safe = GameHud.NormalizedSafeArea;
+            var min = Rect.NormalizedToPoint(parent.rect, safe.min);
+            var max = Rect.NormalizedToPoint(parent.rect, safe.max);
+            const float gap = 8f;
+            float half = rect.rect.width * 0.5f;
+            point.x = Mathf.Clamp(point.x, min.x + half + gap, max.x - half - gap);
+            if (_turnStatus != null)
+            {
+                var left = parent.InverseTransformPoint(_turnStatus.TransformPoint(_turnStatus.rect.min));
+                var right = parent.InverseTransformPoint(_turnStatus.TransformPoint(_turnStatus.rect.max));
+                if (point.x + half > left.x && point.x - half < right.x)
+                    max.y = Mathf.Min(max.y, left.y);
+            }
+            point.y = Mathf.Clamp(point.y + gap, min.y + gap, max.y - rect.rect.height - gap);
+            rect.localPosition = point;
             _turnArrow.anchoredPosition = _arrowRest + Vector2.right * (Mathf.PingPong(Time.unscaledTime * 2f, 1f) > 0.5f ? 6f : 0f);
         }
     }

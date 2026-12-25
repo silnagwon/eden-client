@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using Eden.Network.Protocol;
 using TMPro;
 using UnityEngine;
@@ -13,7 +12,6 @@ namespace Eden.Game
     public sealed class GamePresenter : MonoBehaviour
     {
         [SerializeField] private SeatBoard _board;
-        [SerializeField] private EventFeed _feed;
         [SerializeField] private CardDatabase _cards;
 
         [Header("가운데 띠")]
@@ -36,7 +34,7 @@ namespace Eden.Game
         [SerializeField] private Color _guard = new(0.55f, 0.75f, 1f);
         [SerializeField] private Color _loot = new(0.8f, 0.62f, 1f);
 
-        // 서버의 밤 결과 쉬는 시간은 4초입니다. 효과가 많아도 그 안에 끝냅니다.
+        // 밤 결과가 많아도 재생 시간을 제한한다.
         private const float NightEffectsSeconds = 3f;
         // 설명이 있을 때 제목을 올리는 높이
         private const float TitleOffset = 24f;
@@ -65,11 +63,26 @@ namespace Eden.Game
 
         private void OnDisable()
         {
-            _steps.Clear();
-            _playing = false;
+            ResetPresentation();
             if (_flow == null) return;
             _flow.StateChanged -= OnStateChanged;
             _flow.CardUsed -= OnCardUsed;
+        }
+
+        private void ResetPresentation()
+        {
+            StopAllCoroutines();
+            _steps.Clear();
+            _playing = false;
+            Hide(_banner);
+            Hide(_jobCard);
+            // 중단된 코루틴이 직접 회수하지 못한 카드와 숫자만 정리한다.
+            foreach (Transform effect in _effects)
+            {
+                if (effect == _cardTemplate.transform || effect == _popTemplate.transform) continue;
+                effect.gameObject.SetActive(false);
+                Destroy(effect.gameObject);
+            }
         }
 
         private void Play(IEnumerator step)
@@ -90,55 +103,35 @@ namespace Eden.Game
         {
             bool Has(GameChange change) => (changes & change) != 0;
 
+            if (Has(GameChange.RoundResult | GameChange.Round | GameChange.GameEnded | GameChange.GameStarted |
+                    GameChange.ReturnedToRoom | GameChange.Disconnected | GameChange.Session))
+                ResetPresentation();
+            if (!state.IsPlaying || state.Phase == GamePhase.RoundResult) return;
+
             if (Has(GameChange.Job) && state.Job is PlayerJob job) Play(RevealJob(job));
-            if (Has(GameChange.MorningStarted)) Play(ShowBanner($"{state.Cycle}일차 낮", string.Empty, 0.9f));
-            if (Has(GameChange.NightStarted)) Play(ShowBanner($"{state.Cycle}일차 밤", string.Empty, 0.9f));
+            if (Has(GameChange.MorningStarted)) Play(ShowBanner($"{state.Cycle}번째 낮", string.Empty, 0.9f, state));
+            if (Has(GameChange.NightStarted)) Play(ShowBanner($"{state.Cycle}번째 밤", string.Empty, 0.9f, state));
             if (Has(GameChange.Turn) && state.TurnPlayerId is uint turn)
             {
                 if (_board.Find(turn) is { } seat) seat.Hop();
-                if (state.IsMyTurn) Play(ShowBanner("내 차례", "카드 2장을 받았습니다", 0.7f));
+                if (state.IsMyTurn) Play(ShowBanner("내 차례", "카드 2장을 받았습니다", 0.7f, state, myTurn: true));
             }
-            if (Has(GameChange.MorningAttackResult) && state.MorningAttack is { } attack) Play(ShowAttack(state, attack.TargetPlayerId, attack.Blocked, attack.TargetHp));
-            if (Has(GameChange.NightCardResult)) Play(ShowNight(state, state.LastNightCards));
-            if (Has(GameChange.PoliceResult)) ShowSuspect(state);
+            if (Has(GameChange.MorningAttackResult) && state.MorningAttack is { } attack) Play(ShowAttack(attack.TargetPlayerId, attack.Blocked));
+            if (Has(GameChange.NightCardResult)) Play(ShowNight(state.LastNightCards));
+            if (Has(GameChange.PoliceResult) && state.Job == PlayerJob.POLICE && state.PoliceResults.Count > 0) ShowSuspect(state);
             if (Has(GameChange.QuestCompleted) && state.CompletedQuest is { } quest)
                 Play(ShowBanner("퀘스트 완료", $"정산 때 {quest.BonusScore}점을 받습니다", 1f));
-            if (Has(GameChange.PlayerEliminated))
-            {
-                var (id, reason) = state.Eliminations[^1];
-                _feed.Add($"{NameOf(state, id)} {(reason == EliminateReason.Left ? "퇴장" : "연결 끊김")}");
-            }
-        }
-
-        // 나간 사람은 명단에서 바로 빠지므로 마지막으로 알던 이름을 씁니다.
-        private readonly Dictionary<uint, string> _names = new();
-
-        private string NameOf(GameState state, uint id)
-        {
-            foreach (var member in state.Members) _names[member.PlayerId] = member.Nickname;
-            return _names.TryGetValue(id, out var name) ? name : state.NicknameOf(id);
-        }
-
-        // 기록 한 줄에 두 사람과 카드 이름이 모두 들어가도록 줄입니다.
-        private string Short(GameState state, uint id)
-        {
-            string name = NameOf(state, id);
-            return name.Length > 7 ? name[..6] + "…" : name;
         }
 
         private void OnCardUsed(uint playerId, CardId card, uint? targetId)
         {
-            var state = _flow.State;
-            string user = Short(state, playerId);
-            _feed.Add(targetId is uint target && target != playerId ? $"{user} > {Short(state, target)}  {GameText.Name(card)}" : $"{user}  {GameText.Name(card)}");
             Play(ThrowCard(card, playerId, targetId ?? playerId));
         }
 
         private void ShowSuspect(GameState state)
         {
             var (id, isMafia) = state.PoliceResults[^1];
-            string name = NameOf(state, id);
-            _feed.Add($"조사: {name} {(isMafia ? "마피아" : "마피아 아님")}");
+            string name = state.NicknameOf(id);
             Play(ShowBanner(isMafia ? "마피아입니다" : "마피아가 아닙니다", name, 1.4f));
         }
 
@@ -158,8 +151,12 @@ namespace Eden.Game
             Hide(_jobCard);
         }
 
-        private IEnumerator ShowBanner(string title, string text, float seconds)
+        private IEnumerator ShowBanner(string title, string text, float seconds, GameState origin = null, bool myTurn = false)
         {
+            // 직업 공개나 카드 연출을 기다리는 동안 지난 턴의 안내가 될 수 있다.
+            bool Expired() => origin != null && (origin.Phase != _flow.State.Phase ||
+                origin.Cycle != _flow.State.Cycle || (myTurn && !_flow.State.IsMyTurn));
+            if (Expired()) yield break;
             _bannerTitle.text = title;
             _bannerText.text = text;
             var titlePosition = _bannerTitle.rectTransform.anchoredPosition;
@@ -172,8 +169,9 @@ namespace Eden.Game
                 _banner.alpha = t;
                 body.localScale = new Vector3(1f, t, 1f);
             });
-            yield return new WaitForSeconds(seconds);
-            yield return Tween(0.15f, t => _banner.alpha = 1f - t);
+            for (float elapsed = 0f; elapsed < seconds && !Expired(); elapsed += Time.deltaTime)
+                yield return null;
+            if (!Expired()) yield return Tween(0.15f, t => _banner.alpha = 1f - t);
             Hide(_banner);
         }
 
@@ -197,24 +195,20 @@ namespace Eden.Game
             Destroy(card.gameObject);
         }
 
-        private IEnumerator ShowAttack(GameState state, uint target, bool blocked, uint hp)
+        private IEnumerator ShowAttack(uint target, bool blocked)
         {
-            string name = NameOf(state, target);
             if (blocked)
             {
-                _feed.Add($"{name} 방어 성공");
                 yield return ShowCardOver(CardId.DefenseCard, target, 0.35f);
                 Pop(target, "방어", _guard);
                 yield break;
             }
             Hit(target, "-1");
-            if (hp == 0) _feed.Add($"{name} 기절");
             yield return new WaitForSeconds(0.35f);
         }
 
-        private IEnumerator ShowNight(GameState state, NightCardResult result)
+        private IEnumerator ShowNight(NightCardResult result)
         {
-            if (result.Effects.Count == 0) _feed.Add("조용한 밤이었습니다");
             float each = Mathf.Min(0.6f, NightEffectsSeconds / Mathf.Max(1, result.Effects.Count));
             foreach (var (type, target, amount) in result.Effects)
             {
@@ -225,12 +219,10 @@ namespace Eden.Game
                     NightEffectType.Healed => (CardId.HealCard, $"+{amount}", _heal),
                     _ => (CardId.LootCard, "약탈", _loot),
                 };
-                _feed.Add($"밤  {Short(state, target)}  {(type == NightEffectType.AttackBlocked ? "공격을 막음" : GameText.Name(card))}");
                 yield return ShowCardOver(card, target, each);
                 if (type == NightEffectType.Attacked) Hit(target, text);
                 else Pop(target, text, color);
             }
-            foreach (uint id in result.FaintedPlayerIds) _feed.Add($"{NameOf(state, id)} 기절");
         }
 
         private IEnumerator ShowCardOver(CardId id, uint target, float seconds)

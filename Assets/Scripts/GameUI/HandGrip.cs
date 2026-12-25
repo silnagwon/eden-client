@@ -30,6 +30,11 @@ namespace Eden.Game
 
         private void LateUpdate()
         {
+            if (_hand.Drops != null && _hand.Drops.IsDragging)
+            {
+                _pinch.enabled = _hold.enabled = false;
+                return;
+            }
             _lifted.RemoveAll(card => card == null || !_hand.IsLifted(card));
             foreach (var card in _hand.LayoutCards)
                 if (card != null && _hand.IsLifted(card) && !_lifted.Contains(card)) _lifted.Add(card);

@@ -38,6 +38,9 @@ TagManager:
   - 
   - 
   m_SortingLayers:
+  - name: TableBackPlayers
+    uniqueID: 1630857509
+    locked: 0
   - name: TableEnvironment
     uniqueID: 1145041987
     locked: 0

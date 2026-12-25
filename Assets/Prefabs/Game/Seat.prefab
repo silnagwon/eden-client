@@ -348,6 +348,7 @@ MonoBehaviour:
   _eyeCover: {fileID: 7971604707542360537}
   _hat: {fileID: 8060676041643539703}
   _tagAnchor: {fileID: 3032216541528284755}
+  _tableSurface: {fileID: 0}
   _faintAngle: 78
   _faintColor: {r: 0.55, g: 0.55, b: 0.6, a: 1}
 --- !u!1 &3227894728968736104
