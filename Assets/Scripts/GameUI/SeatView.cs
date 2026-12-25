@@ -17,6 +17,8 @@ namespace Eden.Game
         [SerializeField] private SpriteRenderer _eyeCover;
         [SerializeField] private SpriteRenderer _hat;
         [SerializeField] private Transform _tagAnchor;
+        [Tooltip("탁자 뒤 좌석에만 연결하는 상판입니다.")]
+        [SerializeField] private SpriteRenderer _tableSurface;
         [SerializeField] private float _faintAngle = 78f;
         [SerializeField] private Color _faintColor = new(0.55f, 0.55f, 0.6f);
 
@@ -26,8 +28,28 @@ namespace Eden.Game
 
         // 테이블 바깥쪽으로 쓰러집니다.
         private float FaintAngle => transform.position.x > 0f ? -_faintAngle : _faintAngle;
-        public Vector3 TagPosition => _tagAnchor.position;
+        public Vector3 TagPosition
+        {
+            get
+            {
+                var position = _tagAnchor.position;
+                if (!_fainted && _hat.gameObject.activeSelf)
+                    position.y = Mathf.Max(position.y, _hat.bounds.max.y);
+                return position;
+            }
+        }
+        internal SpriteRenderer TableSurface => _tableSurface;
         public Vector3 Center => _body.bounds.center;
+        internal Bounds SpotlightBounds
+        {
+            get
+            {
+                var bounds = _body.bounds;
+                if (_hat.gameObject.activeSelf)
+                    bounds.Encapsulate(new Vector3(bounds.center.x, _hat.bounds.max.y, bounds.center.z));
+                return bounds;
+            }
+        }
 
         public void Show(CharacterLook look)
         {
@@ -81,6 +103,7 @@ namespace Eden.Game
 
         private IEnumerator Move(float seconds, System.Func<float, Vector3> offset)
         {
+            SetTilt(0f);
             for (float t = 0f; t < 1f; t += Time.deltaTime / seconds)
             {
                 _figure.localPosition = offset(t);
@@ -94,17 +117,27 @@ namespace Eden.Game
             float from = Mathf.DeltaAngle(0f, _figure.localEulerAngles.z);
             for (float t = 0f; seconds > 0f && t < 1f; t += Time.deltaTime / seconds)
             {
-                _figure.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(from, angle, t * t));
+                SetTilt(Mathf.Lerp(from, angle, t * t));
                 yield return null;
             }
+            SetTilt(angle);
+        }
+
+        // 가장자리 좌석에서도 쓰러진 캐릭터가 채팅이나 행동 버튼을 덮지 않도록
+        // 몸의 중심을 고정하고 기울어진 정도에 맞춰 좌석 폭 안으로 줄인다.
+        private void SetTilt(float angle)
+        {
+            float scale = Mathf.Lerp(1f, 0.58f, Mathf.InverseLerp(0f, _faintAngle, Mathf.Abs(angle)));
+            var center = _body.transform.localPosition;
             _figure.localRotation = Quaternion.Euler(0f, 0f, angle);
+            _figure.localScale = Vector3.one * scale;
+            _figure.localPosition = center - _figure.localRotation * (center * scale);
         }
 
         private void OnDisable()
         {
             _motion = null;
-            _figure.localPosition = Vector3.zero;
-            _figure.localRotation = Quaternion.Euler(0f, 0f, _fainted ? FaintAngle : 0f);
+            SetTilt(_fainted ? FaintAngle : 0f);
         }
     }
 }

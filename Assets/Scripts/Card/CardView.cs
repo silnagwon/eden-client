@@ -9,6 +9,8 @@ public sealed class CardView : MonoBehaviour
     [SerializeField] private Image _cardImage;
     [SerializeField] private Text _description;
 
+    internal Sprite FaceSprite => _cardImage.sprite;
+
     internal void Apply(CardData data)
     {
         if (_cardImage == null || _description == null || _description.font == null)

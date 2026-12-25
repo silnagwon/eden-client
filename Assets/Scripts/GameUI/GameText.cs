@@ -22,16 +22,6 @@ namespace Eden.Game
             _ => "마피아보다 많이 살아남으세요.",
         };
 
-        public static string Name(CardId card) => card switch
-        {
-            CardId.AttackCard => "공격",
-            CardId.DefenseCard => "방어",
-            CardId.HealCard => "회복",
-            CardId.LootCard => "약탈",
-            CardId.DistributionCard => "보급",
-            _ => card.ToString(),
-        };
-
         public static string Describe(QuestType quest, string target) => quest switch
         {
             QuestType.UseAttackCard => "공격 카드 3장 사용",

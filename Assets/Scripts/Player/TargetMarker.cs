@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 /// <summary>지목 가능한 플레이어 위에 조준경을 돌리고, 캐릭터 보이는 그림을 클릭 범위로 사용합니다.</summary>
 [DisallowMultipleComponent]
@@ -17,7 +18,10 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
     private static readonly Dictionary<Texture2D, Texture2D> ReadableCopies = new();
 
     private SpriteRenderer[] _renderers;
+    private SpriteRenderer _tableSurface;
     private bool _hovered;
+    private Image _dropImage;
+    internal Vector3 CrosshairPosition => _crosshair.position;
 
     public void Follow(uint playerId)
     {
@@ -28,12 +32,31 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
         if (character == null)
             throw new InvalidOperationException($"조준경을 표시할 플레이어가 없습니다. ({playerId})");
 
-        _renderers = character.GetComponentsInChildren<SpriteRenderer>();
-        if (_renderers.Length == 0)
-            throw new InvalidOperationException($"{character.name}: 조준경을 표시할 SpriteRenderer가 없습니다.");
-
+        BindCharacter(character);
         Place();
         SortByDepth();
+    }
+
+    internal void BindCharacter(Component character)
+    {
+        _tableSurface = character is Eden.Game.SeatView seat ? seat.TableSurface : null;
+        _renderers = character.GetComponentsInChildren<SpriteRenderer>(true);
+        if (_renderers.Length == 0)
+            throw new InvalidOperationException($"{character.name}: 조준경을 표시할 SpriteRenderer가 없습니다.");
+    }
+
+    // 버튼이 없는 드롭 표시도 같은 픽셀 판정 및 회전 연출을 사용한다.
+    internal void ShowDrop(bool visible, bool hovered, Color tint)
+    {
+        if (gameObject.activeSelf != visible)
+        {
+            gameObject.SetActive(visible);
+            if (visible) Place();
+        }
+        if (!visible) return;
+        if (_dropImage == null) _dropImage = _crosshair.GetComponent<Image>();
+        _dropImage.color = tint;
+        _hovered = hovered;
     }
 
     private void LateUpdate()
@@ -53,7 +76,7 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
         Bounds? bounds = null;
         foreach (var sprite in _renderers)
         {
-            if (sprite == null)
+            if (sprite == null || !sprite.enabled || !sprite.gameObject.activeInHierarchy || sprite.sprite == null)
                 continue;
             var current = sprite.bounds;
             if (bounds.HasValue)
@@ -100,9 +123,15 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
             return false;
 
         Vector3 point = world.ScreenToWorldPoint(screenPoint);
+        // 뒤쪽 좌석에서 상판에 가려진 부분은 클릭할 수 없다.
+        if (_tableSurface != null && _tableSurface.enabled && _tableSurface.gameObject.activeInHierarchy && _tableSurface.sprite != null &&
+            IsOpaque(_tableSurface.sprite, _tableSurface.transform.InverseTransformPoint(point)))
+            return false;
+
         foreach (var renderer in _renderers)
         {
-            if (renderer != null && renderer.sprite != null &&
+            if (renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                renderer.color.a > 0f && renderer.sprite != null &&
                 IsOpaque(renderer.sprite, renderer.transform.InverseTransformPoint(point)))
                 return true;
         }

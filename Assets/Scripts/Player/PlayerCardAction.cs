@@ -35,6 +35,8 @@ public sealed class PlayerCardAction : MonoBehaviour
     // 대상 없이 카드만 고르는 창에서는 다시 눌러 선택을 해제한다.
     private bool PicksCardOnly => _mode is SelectionMode.Discard or SelectionMode.Investigate;
     internal event Action Ready;
+    // true면 손패 또는 대상이 변경되어 유효하지 않은 선택이 제거되었다.
+    internal event Action<bool> SelectionsChanged;
     internal event Action<bool, uint?> GuardDecided;
 
     public void Initialize(PlayerRegistry players, PlayerHandManager hand)
@@ -96,6 +98,9 @@ public sealed class PlayerCardAction : MonoBehaviour
             ToggleDiscardSelection(card.CardInstanceId);
             return;
         }
+        // 공용 카드 시험 씬에는 드롭 입력이 없다.
+        if (card.TryGetComponent<HandCardClick>(out var input) && input.UsesDrops)
+            return;
         if (card == _selectingCard)
         {
             CancelSelection();
@@ -104,7 +109,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         if (RemoveSelection(card.CardInstanceId)) return;
         try
         {
-            if (await TrySelectCardAsync(card.CardInstanceId) is { } chosen) RemoveConflicts(chosen);
+            await SelectCardAsync(card.CardInstanceId, default, replaceConflicts: true);
         }
         catch (OperationCanceledException) { }
         catch (PlayerTargetSelection.InvalidatedException exception) { Debug.Log(exception.Message, this); }
@@ -151,13 +156,50 @@ public sealed class PlayerCardAction : MonoBehaviour
         _targetsFor?.Invoke(type)?.Contains(id) == true &&
         PlayerTargetSelection.IsEligible(_players, _owner, type, id);
 
+    // 손패와 행동 창을 조회만 한다. 대상 선택 UI는 열지 않는다.
+    internal bool CanDrag(Card card)
+    {
+        if (card == null || _mode is not (SelectionMode.Morning or SelectionMode.Night) ||
+            IsSelecting || !TryGetUsableCard(card.CardInstanceId, out var held) || held != card)
+            return false;
+        foreach (var current in _hand.PlayerHands)
+            if (current != null && current.IsSelecting) return false;
+        return true;
+    }
+
+    internal bool CanDropOn(CardType type, uint id) => PlayerTargetSelection.RequiresTarget(type)
+        ? IsAllowedTarget(type, id)
+        : id == _owner.PlayerId && type is CardType.Supply or CardType.Defense;
+
+    internal bool TryPlanDrop(Card card, uint id)
+    {
+        if (!CanDrag(card) || !CanDropOn(card.CardType, id)) return false;
+        uint? target = PlayerTargetSelection.RequiresTarget(card.CardType) ? id : null;
+        var chosen = new CardSelectionResult(card.CardType, card.CardInstanceId, target);
+        int index = _selections.FindIndex(item => item.CardInstanceId == chosen.CardInstanceId);
+        if (index < 0) _selections.Add(chosen);
+        else
+        {
+            if (_selections[index].TargetPlayerId == target) return true;
+            _selections[index] = chosen; // 재지정은 순서를 보존한다.
+        }
+        RemoveConflicts(chosen);
+        SelectionsChanged?.Invoke(false);
+        return true;
+    }
+
     private bool IsValidSelection(CardSelectionResult selection) =>
         TryGetUsableCard(selection.CardInstanceId, out var card) && card.CardType == selection.CardType &&
         (!PicksCardOnly && PlayerTargetSelection.RequiresTarget(selection.CardType)
             ? selection.TargetPlayerId is uint id && IsAllowedTarget(selection.CardType, id)
             : !selection.TargetPlayerId.HasValue);
 
-    private int PruneSelections() => _selections.RemoveAll(selection => !IsValidSelection(selection));
+    private int PruneSelections()
+    {
+        int removed = _selections.RemoveAll(selection => !IsValidSelection(selection));
+        if (removed > 0) SelectionsChanged?.Invoke(true);
+        return removed;
+    }
 
     private void OnPlayerChanged(uint id)
     {
@@ -167,7 +209,12 @@ public sealed class PlayerCardAction : MonoBehaviour
             PruneSelections();
     }
 
-    public bool RemoveSelection(uint id) => _selections.RemoveAll(selection => selection.CardInstanceId == id) > 0;
+    public bool RemoveSelection(uint id)
+    {
+        if (_selections.RemoveAll(selection => selection.CardInstanceId == id) == 0) return false;
+        SelectionsChanged?.Invoke(false);
+        return true;
+    }
 
     /// <summary>서버가 요구한 초과 장수 안에서 버릴 카드를 선택하거나 선택을 해제합니다.</summary>
     public bool ToggleDiscardSelection(uint id)
@@ -177,6 +224,7 @@ public sealed class PlayerCardAction : MonoBehaviour
         if (_mode == SelectionMode.Investigate) _selections.Clear();
         if (_selections.Count >= _discardLimit) return false;
         _selections.Add(new CardSelectionResult(card.CardType, id));
+        SelectionsChanged?.Invoke(false);
         return true;
     }
 
@@ -184,7 +232,11 @@ public sealed class PlayerCardAction : MonoBehaviour
 
     public void ClearSelections()
     {
-        _selections.Clear();
+        if (_selections.Count > 0)
+        {
+            _selections.Clear();
+            SelectionsChanged?.Invoke(false);
+        }
         CancelSelection();
     }
 
@@ -204,7 +256,10 @@ public sealed class PlayerCardAction : MonoBehaviour
     private void OnDisable() => CloseWindow();
 
     /// <summary>카드 선택만 끝냅니다. 요청을 보내거나 손패를 제거하지 않습니다.</summary>
-    public async Task<CardSelectionResult> TrySelectCardAsync(uint id, CancellationToken token = default)
+    public Task<CardSelectionResult> TrySelectCardAsync(uint id, CancellationToken token = default) =>
+        SelectCardAsync(id, token, replaceConflicts: false);
+
+    private async Task<CardSelectionResult> SelectCardAsync(uint id, CancellationToken token, bool replaceConflicts)
     {
         await Awaitable.MainThreadAsync();
         token.ThrowIfCancellationRequested();
@@ -244,6 +299,8 @@ public sealed class PlayerCardAction : MonoBehaviour
                 return null;
 
             _selections.Add(result);
+            if (replaceConflicts) RemoveConflicts(result);
+            SelectionsChanged?.Invoke(false);
             completed = result;
         }
         finally
