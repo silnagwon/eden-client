@@ -28,39 +28,27 @@ public class PlayerHandView : MonoBehaviour
     private Vector2 _layoutSize;
     private Rect _safeArea;
     private Vector2 _handOrigin;
+    private PlayerStateSync _sync;
 
     internal CardFactory Factory => _cardFactory;
     internal Transform HandRoot => LayoutParent;
     internal CardDropResolver Drops { get; set; }
     internal bool AcceptsDrag(Card card) => isActiveAndEnabled && _cardInputEnabled && PlayerHand.Contains(card);
 
-    internal void ShowPlans(UnityEngine.UI.Image template, PlayerCardAction cards, GameState state)
-    {
-        bool planning = cards != null && cards.IsOpenFor(PlayerCardAction.SelectionMode.Morning);
-        foreach (var card in PlayerHand)
-        {
-            if (card == null || !card.TryGetComponent<HandCardClick>(out var input)) continue;
-            string text = null;
-            if (planning)
-            {
-                for (int i = 0; i < cards.Selections.Count; i++)
-                {
-                    var item = cards.Selections[i];
-                    if (item.CardInstanceId != card.CardInstanceId) continue;
-                    string target = item.TargetPlayerId is uint id ? state.NicknameOf(id) : "보급";
-                    text = $"{i + 1} · {target}";
-                    break;
-                }
-            }
-            input.ShowPlan(template, text);
-        }
-    }
-
     private void OnEnable()
     {
         var flow = GameFlowController.Instance;
-        if (_cardFactory != null && flow != null && flow.TryGetComponent<PlayerStateSync>(out var sync))
-            sync.AttachHandView(this);
+        if (_cardFactory != null && flow != null && flow.TryGetComponent(out _sync))
+        {
+            _sync.AttachHandView(this);
+            _sync.CardAcquired += OnCardAcquired;
+        }
+    }
+
+    private void OnCardAcquired(Card card)
+    {
+        if (PlayerHand.Contains(card) && card.TryGetComponent<CardView>(out var view))
+            view.HighlightAcquisition();
     }
 
     private void OnDisable()
@@ -68,9 +56,12 @@ public class PlayerHandView : MonoBehaviour
         if (Drops != null) Drops.CancelDrag();
         _hoveredCard = null;
         _dragPreview = null;
-        var flow = GameFlowController.Instance;
-        if (flow != null && flow.TryGetComponent<PlayerStateSync>(out var sync))
-            sync.DetachHandView(this);
+        if (_sync != null)
+        {
+            _sync.CardAcquired -= OnCardAcquired;
+            _sync.DetachHandView(this);
+            _sync = null;
+        }
     }
 
     private void Update()

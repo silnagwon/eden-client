@@ -9,23 +9,8 @@ public sealed class HandCardClick : MonoBehaviour, IPointerClickHandler, IPointe
     private PlayerHandView _handView;
     private RectTransform _card;
     private Card _source;
-    private TMPro.TMP_Text _badge;
     private Eden.Game.CardDropResolver Drops => _handView != null ? _handView.Drops : null;
     internal bool UsesDrops => Drops != null;
-    internal string PlanLabel => _badge != null && _badge.isActiveAndEnabled ? _badge.text : null;
-
-    internal void ShowPlan(UnityEngine.UI.Image template, string text)
-    {
-        if (_badge == null)
-        {
-            if (text == null) return;
-            var view = Instantiate(template, transform, false);
-            view.name = "PlanBadge";
-            _badge = view.GetComponentInChildren<TMPro.TMP_Text>(true);
-        }
-        _badge.transform.parent.gameObject.SetActive(text != null);
-        if (text != null) _badge.text = text;
-    }
 
     internal void Bind(PlayerHandView handView, RectTransform card)
     {
@@ -61,9 +46,7 @@ public sealed class HandCardClick : MonoBehaviour, IPointerClickHandler, IPointe
 
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (UsesDrops && eventData.button == PointerEventData.InputButton.Right)
-            Drops.CancelPlan(_source);
-        else if (!UsesDrops && eventData.button == PointerEventData.InputButton.Left)
+        if (!UsesDrops && eventData.button == PointerEventData.InputButton.Left)
             _handView?.SelectCard(_card);
     }
 }

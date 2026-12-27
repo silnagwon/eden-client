@@ -20,6 +20,10 @@ namespace Eden.Game
         private PlayerHandView _handView;
         private PlayerHandManager _sceneHand;
         private IReadOnlyList<(uint CardInstanceId, CardId CardId)> _appliedHand;
+        private IReadOnlyList<(uint CardInstanceId, CardId CardId)> _acquisitionBaseline;
+
+        /// <summary>손패 배치와 입력 UI 연결을 마친 신규 카드마다 한 번 호출한다.</summary>
+        public event Action<Card> CardAcquired;
 
         private void OnEnable()
         {
@@ -138,7 +142,7 @@ namespace Eden.Game
             _flow.RefreshCardWindow();
         }
 
-        private void SyncHand(GameState state)
+        private void SyncHand(GameState state, bool restored = false)
         {
             if (_handView == null) return;
             if (!state.IsLocalParticipant || !_registry.TryGetLocalPlayer(out var local) || local.PlayerId != state.LocalPlayerId)
@@ -146,12 +150,14 @@ namespace Eden.Game
                 ClearSceneHand();
                 return;
             }
+            if (restored || !state.HasHandSnapshot) _acquisitionBaseline = null;
             if (state.IsHandSnapshotRejected)
             {
                 _handView.SetCardInputEnabled(false);
                 return;
             }
 
+            IReadOnlyList<Card> created;
             try
             {
                 var hand = local.GetComponent<PlayerHandManager>();
@@ -162,7 +168,7 @@ namespace Eden.Game
                     _sceneHand = hand;
                 }
 
-                if (_sceneHand.ApplySnapshot(state.Hand))
+                if (_sceneHand.ApplySnapshot(state.Hand, out created))
                     _handView.PlayerHandInfoInput(_sceneHand.PlayerHands);
                 _appliedHand = state.Hand;
                 _handView.SetCardInputEnabled(true);
@@ -172,6 +178,19 @@ namespace Eden.Game
                 _appliedHand = null;
                 _handView.SetCardInputEnabled(false);
                 Debug.LogWarning($"손패 카드를 동기화할 수 없습니다. {error.Message}", this);
+                return;
+            }
+
+            // 생성 실패 시에는 직전 성공 상태를 보존하고, UI만 재생성한 기존 ID는 제외한다.
+            var previous = _acquisitionBaseline;
+            _acquisitionBaseline = state.HasHandSnapshot ? state.Hand : null;
+            if (previous == null || CardAcquired == null) return;
+            for (int i = 0; i < created.Count; i++)
+            {
+                var card = created[i];
+                if (previous.Any(entry => entry.CardInstanceId == card.CardInstanceId)) continue;
+                try { CardAcquired?.Invoke(card); }
+                catch (Exception error) { Debug.LogException(error, this); }
             }
         }
 
@@ -180,6 +199,7 @@ namespace Eden.Game
             if (_sceneHand != null) _sceneHand.ReleaseSceneBinding();
             _sceneHand = null;
             _appliedHand = null;
+            _acquisitionBaseline = null;
             if (_handView == null) return;
             _handView.SetCardInputEnabled(false);
             _handView.PlayerHandInfoInput(null);

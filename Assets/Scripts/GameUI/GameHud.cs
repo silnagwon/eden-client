@@ -36,7 +36,6 @@ namespace Eden.Game
         [Header("행동")]
         [SerializeField] private Button _discardConfirm;
         [SerializeField] private TMP_Text _discardLabel;
-        [SerializeField] private Image _planBadge;
         [SerializeField] private Button _skipButton;
         [SerializeField] private TMP_Text _skipLabel;
         [SerializeField] private Button _investigateButton;
@@ -67,11 +66,10 @@ namespace Eden.Game
         private bool _guardAsked;
         private bool _exiting;
         private RoundResultController _roundResult;
+        private WireDefenseView _wireDefense;
         private Color _timerColor;
         private Card _preview;
         private PlayerCardAction _actions;
-        private bool _plansDirty;
-        private bool _planPruned;
         private string _notice;
         private float _noticeUntil;
 
@@ -91,7 +89,11 @@ namespace Eden.Game
         }
 
         // ResultHost.Awake가 생성하는 정산 연출은 다음 라운드에도 잠시 남을 수 있다.
-        private void Start() => _roundResult = GetComponentInChildren<RoundResultController>(true);
+        private void Start()
+        {
+            _roundResult = GetComponentInChildren<RoundResultController>(true);
+            _wireDefense = FindAnyObjectByType<WireDefenseView>();
+        }
 
         private void OnEnable() => BindFlow(GameFlowController.Instance);
 
@@ -120,7 +122,6 @@ namespace Eden.Game
         private void OnDisable()
         {
             BindActions(null);
-            if (_hand != null) _hand.ShowPlans(_planBadge, null, null);
             _drops.CancelDrag();
             _spotlight.Clear();
             ShowPreview(null);
@@ -137,7 +138,6 @@ namespace Eden.Game
             BindActions(_flow.Cards);
             if ((changes & (reset | GameChange.Round | GameChange.Cycle | GameChange.Turn | GameChange.Phase)) != 0)
                 _notice = null;
-            if ((changes & (GameChange.Hand | GameChange.Participants)) != 0) _plansDirty = true;
             if (_drops.IsDragging && ((changes & (reset | GameChange.Round | GameChange.Cycle | GameChange.Turn |
                 GameChange.Phase | GameChange.Hand | GameChange.Participants | GameChange.Health)) != 0 ||
                 !CanDragCard)) _drops.CancelDrag();
@@ -165,20 +165,9 @@ namespace Eden.Game
             if (_actions != null) _actions.SelectionsChanged -= OnSelectionsChanged;
             _actions = action;
             if (_actions != null) _actions.SelectionsChanged += OnSelectionsChanged;
-            _plansDirty = true;
         }
 
-        private void OnSelectionsChanged(bool pruned)
-        {
-            _plansDirty = true;
-            if (pruned && _actions.IsOpenFor(PlayerCardAction.SelectionMode.Morning))
-            {
-                // 변경 전 문구를 보고 누른 버튼이 빈 턴 종료나 일부 카드 제출로 바뀌지 않게 한다.
-                _planPruned = true;
-                Notify("사용할 수 없는 카드를\n계획에서 제외했습니다.");
-            }
-            else _notice = null;
-        }
+        private void OnSelectionsChanged() => _notice = null;
 
         private void Notify(string message)
         {
@@ -307,11 +296,12 @@ namespace Eden.Game
             _localHealth.Show(state?.LocalPlayerId is uint id && state.TryGetHp(id, out uint hp) ? hp : null);
         }
 
-        private void ShowPreview(Card card)
+        private void ShowPreview(Card card, bool allowHoverHealth = false)
         {
+            // 포인터와 팝업 상태는 카드 미리보기가 그대로여도 바뀔 수 있다.
+            _board.SetHealthVisibility(card != null, allowHoverHealth);
             if (ReferenceEquals(_preview, card)) return;
             _preview = card;
-            _board.SetOpponentHealthVisible(card != null);
             if (card == null || _cardDatabase == null || !_cardDatabase.TryGetCardData(card.CardType, out var data)
                 || string.IsNullOrWhiteSpace(data.Description))
             {
@@ -347,7 +337,6 @@ namespace Eden.Game
             if (_safeArea.anchorMax != safe.max) _safeArea.anchorMax = safe.max;
         }
 
-        // 계획 변경은 한 프레임에 한 번 손패와 버튼에 함께 반영한다.
         private void LateUpdate()
         {
             FitSafeArea();
@@ -372,14 +361,12 @@ namespace Eden.Game
                 state.IsPlaying && state.IsLocalParticipant && state.Phase != GamePhase.RoundResult &&
                 !state.GuardResponseDeadline.HasValue && !state.IsHandSnapshotRejected &&
                 (_roundResult == null || _roundResult.State == PresentationState.Idle);
-            ShowPreview(canPreview ? _hand.PreviewCard : null);
+            bool allowHoverHealth = state.IsRoundActive && state.IsLocalParticipant &&
+                !_settings.IsOpen && CanOpenSettings && _picking == null &&
+                (_wireDefense == null || !_wireDefense.IsOpen);
+            ShowPreview(canPreview ? _hand.PreviewCard : null, allowHoverHealth);
             var cards = _flow.Cards;
             BindActions(cards);
-            if (_plansDirty && _hand != null)
-            {
-                _hand.ShowPlans(_planBadge, cards, state);
-                _plansDirty = false;
-            }
             int chosen = cards != null ? cards.Selections.Count : 0;
             bool selecting = cards != null && cards.IsSelecting;
             bool night = state.Phase == GamePhase.Night && !state.IsCurrentNightResolved;
@@ -390,9 +377,8 @@ namespace Eden.Game
 
             SetButton(_discardConfirm, discarding, discarding && CanConfirmDiscard);
             if (discarding) _discardLabel.text = $"버리기 확정 {chosen}/{state.DiscardRequired}";
-            _planPruned = false;
             SetButton(_skipButton, acting && !investigating, acting && CanFinishPhase);
-            _skipLabel.text = night ? "내지 않기" : chosen > 0 ? $"{chosen}장 사용 후 턴 종료" : "턴 종료";
+            _skipLabel.text = night ? "내지 않기" : "턴 종료";
             SetButton(_investigateButton, acting && night && state.Job == PlayerJob.POLICE,
                 investigating || _flow.CanStartInvestigation);
             _investigateLabel.text = investigating ? "조사 취소" : "조사하기";
@@ -418,9 +404,6 @@ namespace Eden.Game
             if (night && state.NightSubmission != NightSubmission.None) return "다른 사람을 기다리는 중입니다.";
             if (investigating) return "조사에 쓸 카드 1장을\n고르세요. 카드는 버려집니다.";
             if (_notice != null && Time.unscaledTime < _noticeUntil) return _notice;
-            // 겹치거나 말줄임된 배지도 호버하면 순서와 대상 이름을 끝까지 읽을 수 있다.
-            if (state.IsMyTurn && !_drops.IsDragging && _preview != null &&
-                _preview.TryGetComponent<HandCardClick>(out var input)) return input.PlanLabel ?? string.Empty;
             return string.Empty;
         }
 
@@ -432,8 +415,11 @@ namespace Eden.Game
 
         internal void ApplyDrop(Card card, uint target)
         {
-            if (!CanDragCard || !_flow.Cards.TryPlanDrop(card, target)) return;
-            if (_flow.State.Phase == GamePhase.Night) Run(() => SendCards(_flow.TrySendNightCardsAsync()));
+            if (!CanDragCard) return;
+            if (_flow.State.Phase == GamePhase.Morning)
+                Run(() => SendCards(_flow.TrySendMorningCardAsync(card, target)));
+            else if (_flow.State.Phase == GamePhase.Night && _flow.Cards.TrySelectNightDrop(card, target))
+                Run(() => SendCards(_flow.TrySendNightCardsAsync()));
         }
 
         private bool CanConfirmDiscard => isActiveAndEnabled && _flow != null && !_settings.IsOpen &&
@@ -450,10 +436,8 @@ namespace Eden.Game
 
         private async Task FinishPhase()
         {
-            if (_planPruned || !CanFinishPhase) return;
+            if (!CanFinishPhase) return;
             if (_flow.State.Phase == GamePhase.Night) await _flow.TryUseNoCardNightAsync();
-            else if (_flow.Cards != null && _flow.Cards.Selections.Count > 0)
-                await SendCards(_flow.TrySendMorningCardsAsync());
             else await _flow.TryEndTurnAsync();
         }
 

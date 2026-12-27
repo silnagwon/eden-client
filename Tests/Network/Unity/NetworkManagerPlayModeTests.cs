@@ -251,6 +251,7 @@ public sealed class NetworkManagerPlayModeTests
         public void Receive(QuestAssignedNotification packet) { }
         public void Receive(QuestCompletedNotification packet) { }
         public void Receive(HandUpdatedNotification packet) => Hand = packet.cards;
+        public void Receive(SynchronizeStateResponse packet) { }
         public void Receive(DiscardRequiredNotification packet) { }
         public void Receive(MorningStartedNotification packet) { }
         public void Receive(TurnStartedNotification packet) { }

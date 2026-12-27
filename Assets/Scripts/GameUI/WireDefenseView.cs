@@ -33,6 +33,8 @@ namespace Eden.Game
         private double _duration;
         private bool _incoming;
 
+        internal bool IsOpen => _stage.activeInHierarchy;
+
         private float Progress => _duration <= 0 ? 1f
             : Mathf.Clamp01(1f - (float)((_deadline - Time.realtimeSinceStartupAsDouble) / _duration));
 
