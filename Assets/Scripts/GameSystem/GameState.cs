@@ -158,7 +158,12 @@ namespace Eden.Game
         public bool TryGetHp(uint playerId, out uint hp) => TryFindPlayerValue(Health, playerId, out hp);
         public bool IsFainted(uint playerId) => TryGetHp(playerId, out uint hp) && hp == 0;
         public (uint AttackerId, uint TargetPlayerId, bool Blocked, uint TargetHp)? MorningAttack { get; internal set; }
+        public bool HasAttackedThisTurn { get; internal set; }
+        internal bool AttackHistoryUnknown { get; set; }
+        internal bool CanUseMorningCard(CardId card) =>
+            card != CardId.AttackCard || (!HasAttackedThisTurn && !AttackHistoryUnknown);
         internal uint? PendingAttackTargetId { get; set; }
+        internal bool AwaitingMorningAttack => PendingAttackTargetId.HasValue || GuardResponseDeadline.HasValue;
         public double? GuardResponseDeadline { get; internal set; }
         public uint GuardSecondsLeft { get; internal set; }
         internal ulong? PendingGuardRequest { get; set; }
@@ -174,12 +179,21 @@ namespace Eden.Game
         public bool IsQuestCompleted => CompletedQuest.HasValue;
         public IReadOnlyList<(uint CardInstanceId, CardId CardId)> Hand
             { get; internal set; } = Array.Empty<(uint, CardId)>();
+        // 서버가 확정한 빈 손패와 아직 손패를 받지 않은 상태를 구분한다.
+        internal bool HasHandSnapshot { get; set; }
         internal bool IsHandSnapshotRejected { get; set; }
         public uint DiscardRequired { get; internal set; }
         // 버리기를 마친 뒤에도 서버가 턴을 넘길 때까지 일반 행동은 잠근다.
         public bool IsEndingTurn { get; internal set; }
         public NightSubmission NightSubmission { get; internal set; }
         internal ulong? PendingRequest { get; set; }
+        // 서버 알림에 요청 번호가 없으므로 손패와 사용 결과를 같은 로컬 티켓에 대조한다.
+        public (ulong Ticket, uint Round, uint Cycle, uint TurnPlayerId,
+            uint CardInstanceId, CardId CardId, uint TargetPlayerId,
+            bool HandConfirmed, bool UseConfirmed, bool AttackResolved, double RequestedAt)?
+            PendingMorningUse { get; internal set; }
+        internal bool HasCurrentMorningUse => PendingMorningUse is { } use && PendingRequest == use.Ticket &&
+            IsMyTurn && TurnPlayerId == use.TurnPlayerId && Round == use.Round && Cycle == use.Cycle;
         internal IReadOnlyList<uint> PendingDiscardIds { get; set; }
         public bool IsRequestPending => PendingRequest.HasValue;
 
@@ -242,6 +256,8 @@ namespace Eden.Game
             TimeLimitSeconds = 0;
             SecondsLeft = 0;
             MorningAttack = null;
+            HasAttackedThisTurn = false;
+            AttackHistoryUnknown = false;
             PendingAttackTargetId = null;
             GuardResponseDeadline = null;
             GuardSecondsLeft = 0;
@@ -249,6 +265,7 @@ namespace Eden.Game
             IsEndingTurn = false;
             NightSubmission = NightSubmission.None;
             PendingRequest = null;
+            PendingMorningUse = null;
             PendingDiscardIds = null;
             DiscardRequired = 0;
         }
@@ -263,6 +280,7 @@ namespace Eden.Game
             CompletedQuest = null;
             PoliceResults = Array.Empty<(uint, bool)>();
             Hand = Array.Empty<(uint, CardId)>();
+            HasHandSnapshot = false;
             IsHandSnapshotRejected = false;
         }
     }

@@ -21,6 +21,7 @@ namespace Eden.Network
         void Receive(QuestAssignedNotification packet);
         void Receive(QuestCompletedNotification packet);
         void Receive(HandUpdatedNotification packet);
+        void Receive(SynchronizeStateResponse packet);
         void Receive(DiscardRequiredNotification packet);
         void Receive(MorningStartedNotification packet);
         void Receive(TurnStartedNotification packet);
@@ -148,6 +149,7 @@ namespace Eden.Network
                 QuestAssignedNotification p => r => r.Receive(p),
                 QuestCompletedNotification p => r => r.Receive(p),
                 HandUpdatedNotification p => r => r.Receive(p),
+                SynchronizeStateResponse p => r => r.Receive(p),
                 DiscardRequiredNotification p => r => r.Receive(p),
                 MorningStartedNotification p => r => r.Receive(p),
                 TurnStartedNotification p => r => r.Receive(p),

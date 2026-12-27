@@ -26,7 +26,7 @@ namespace Eden.Game
 
         public void Follow(SeatView seat) => _seat = seat;
 
-        public void SetHealthVisible(bool visible) => _health.SetVisible(visible && !_local);
+        public void SetHealthVisible(bool visible) => _health.SetVisible(visible);
 
         internal bool ContainsHealth(Vector2 point, Camera camera) => _health.isActiveAndEnabled &&
             RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_health.transform, point, camera);
@@ -34,30 +34,34 @@ namespace Eden.Game
         public void Show(GameState state, uint playerId, bool showHealth)
         {
             _local = state.LocalPlayerId == playerId;
+            bool? mafia = KnownMafiaStatus(state, playerId);
             _name.text = state.NicknameOf(playerId);
-            _name.color = _local ? _localColor : _nameColor;
+            _name.color = mafia == true ? _mafiaColor : _local ? _localColor : _nameColor;
+            _note.text = string.Empty;
+            if (!_local && mafia is bool isMafia)
+            {
+                _note.text = isMafia ? "마피아" : "마피아 아님";
+                _note.color = isMafia ? _mafiaColor : _innocentColor;
+            }
             _turnArrow.gameObject.SetActive(state.TurnPlayerId == playerId);
 
-            if (!_local) _health.Show(state.TryGetHp(playerId, out uint hp) ? hp : null);
+            _health.Show(state.TryGetHp(playerId, out uint hp) ? hp : null);
             SetHealthVisible(showHealth);
-            ShowNote(state, playerId, _local);
         }
 
-        private void ShowNote(GameState state, uint playerId, bool local)
+        // 공개되지 않은 역할은 경찰이 확인한 비마피아(false)와 구분한다.
+        private bool? KnownMafiaStatus(GameState state, uint playerId)
         {
-            _note.text = string.Empty;
-            if (!local && state.Job == PlayerJob.MAFIA)
+            if (state.Job == PlayerJob.MAFIA)
+            {
+                if (_local) return true;
                 foreach (uint id in state.MafiaPlayerIds)
-                    if (id == playerId) SetNote("마피아", _mafiaColor);
-            if (state.Job != PlayerJob.POLICE) return;
-            foreach (var (id, isMafia) in state.PoliceResults)
-                if (id == playerId) SetNote(isMafia ? "마피아" : "마피아 아님", isMafia ? _mafiaColor : _innocentColor);
-        }
-
-        private void SetNote(string text, Color color)
-        {
-            _note.text = text;
-            _note.color = color;
+                    if (id == playerId) return true;
+            }
+            if (state.Job == PlayerJob.POLICE)
+                for (int i = state.PoliceResults.Count - 1; i >= 0; i--)
+                    if (state.PoliceResults[i].PlayerId == playerId) return state.PoliceResults[i].IsMafia;
+            return null;
         }
 
         private void LateUpdate()

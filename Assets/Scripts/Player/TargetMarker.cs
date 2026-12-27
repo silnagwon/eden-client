@@ -21,7 +21,6 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
     private SpriteRenderer _tableSurface;
     private bool _hovered;
     private Image _dropImage;
-    internal Vector3 CrosshairPosition => _crosshair.position;
 
     public void Follow(uint playerId)
     {
@@ -39,24 +38,23 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
 
     internal void BindCharacter(Component character)
     {
-        _tableSurface = character is Eden.Game.SeatView seat ? seat.TableSurface : null;
-        _renderers = character.GetComponentsInChildren<SpriteRenderer>(true);
+        var seat = character as Eden.Game.SeatView;
+        _tableSurface = seat?.TableSurface;
+        _renderers = seat != null ? seat.CharacterSprites : character.GetComponentsInChildren<SpriteRenderer>(true);
         if (_renderers.Length == 0)
             throw new InvalidOperationException($"{character.name}: 조준경을 표시할 SpriteRenderer가 없습니다.");
     }
 
     // 버튼이 없는 드롭 표시도 같은 픽셀 판정 및 회전 연출을 사용한다.
-    internal void ShowDrop(bool visible, bool hovered, Color tint)
+    internal RectTransform ShowDrop(bool visible, bool hovered, Color tint)
     {
-        if (gameObject.activeSelf != visible)
-        {
-            gameObject.SetActive(visible);
-            if (visible) Place();
-        }
-        if (!visible) return;
+        if (gameObject.activeSelf != visible) gameObject.SetActive(visible);
+        if (!visible) return null;
         if (_dropImage == null) _dropImage = _crosshair.GetComponent<Image>();
         _dropImage.color = tint;
         _hovered = hovered;
+        Place();
+        return _crosshair;
     }
 
     private void LateUpdate()
@@ -64,15 +62,20 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
         if (_renderers == null)
             return;
 
-        Place();
         float speed = _hovered ? _hoverSpinSpeed : _spinSpeed;
         _crosshair.Rotate(0f, 0f, -speed * Time.unscaledDeltaTime);
+        // 드래그용은 ShowDrop에서 배치하고 CardDropResolver에서 크기를 조절한다.
+        if (_dropImage != null) return;
+        Place();
         _crosshair.localScale = Vector3.Lerp(_crosshair.localScale,
             Vector3.one * (_hovered ? _hoverScale : 1f), _scaleSpeed * Time.unscaledDeltaTime);
     }
 
-    private void Place()
+    // 조준경이 꺼져 있어도 캐릭터의 현재 표시 영역을 구할 수 있다.
+    internal bool TryGetCharacterScreenRect(Camera world, out Rect screenRect)
     {
+        screenRect = default;
+        if (_renderers == null || world == null) return false;
         Bounds? bounds = null;
         foreach (var sprite in _renderers)
         {
@@ -84,15 +87,21 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
             bounds = current;
         }
 
-        var world = Camera.main;
-        if (!bounds.HasValue || world == null)
-            return;
+        if (!bounds.HasValue) return false;
+        var min = world.WorldToScreenPoint(bounds.Value.min);
+        var max = world.WorldToScreenPoint(bounds.Value.max);
+        screenRect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        return true;
+    }
 
+    private void Place()
+    {
+        if (!TryGetCharacterScreenRect(Camera.main, out var screenRect)) return;
         var parent = (RectTransform)transform.parent;
         var canvas = GetComponentInParent<Canvas>(true).rootCanvas;
         var ui = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, world.WorldToScreenPoint(bounds.Value.min), ui, out var min);
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, world.WorldToScreenPoint(bounds.Value.max), ui, out var max);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenRect.min, ui, out var min);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenRect.max, ui, out var max);
 
         var rect = (RectTransform)transform;
         rect.localPosition = (min + max) * 0.5f;
@@ -122,18 +131,23 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
         if (_renderers == null || world == null)
             return false;
 
-        Vector3 point = world.ScreenToWorldPoint(screenPoint);
-        // 뒤쪽 좌석에서 상판에 가려진 부분은 클릭할 수 없다.
-        if (_tableSurface != null && _tableSurface.enabled && _tableSurface.gameObject.activeInHierarchy && _tableSurface.sprite != null &&
-            IsOpaque(_tableSurface.sprite, _tableSurface.transform.InverseTransformPoint(point)))
-            return false;
+        return ContainsCharacterPixel(world.ScreenToWorldPoint(screenPoint), _renderers, _tableSurface);
+    }
 
-        foreach (var renderer in _renderers)
+    internal static bool ContainsCharacterPixel(Vector3 point, SpriteRenderer[] renderers, SpriteRenderer tableSurface)
+    {
+        foreach (var renderer in renderers)
         {
-            if (renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy &&
-                renderer.color.a > 0f && renderer.sprite != null &&
-                IsOpaque(renderer.sprite, renderer.transform.InverseTransformPoint(point)))
-                return true;
+            if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy ||
+                renderer.color.a <= 0f || renderer.sprite == null) continue;
+            var bounds = renderer.bounds;
+            if (point.x < bounds.min.x || point.x > bounds.max.x ||
+                point.y < bounds.min.y || point.y > bounds.max.y) continue;
+            if (!IsOpaque(renderer.sprite, renderer.transform.InverseTransformPoint(point))) continue;
+
+            // 캐릭터를 맞힌 경우에만 뒤쪽 좌석의 상판 가림을 검사한다.
+            return tableSurface == null || !tableSurface.enabled || !tableSurface.gameObject.activeInHierarchy ||
+                   tableSurface.sprite == null || !IsOpaque(tableSurface.sprite, tableSurface.transform.InverseTransformPoint(point));
         }
         return false;
     }

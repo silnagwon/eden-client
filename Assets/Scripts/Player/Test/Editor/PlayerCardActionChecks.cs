@@ -75,18 +75,21 @@ public static class PlayerCardActionChecks
                 new uint[] { 1001, 1002, 1003, 1004, 1005 }, _ => targets);
             Open();
             Require((await Select(1003))?.CardInstanceId == 1003, "보급 선택");
+            Require(await Select(1001) == null && action.Selections.Single().CardInstanceId == 1003,
+                "낮 공용 선택에서 두 번째 카드 누적 차단");
+            Require(action.RemoveSelection(1003) && !action.RemoveSelection(1003), "선택 결과 제거");
             var pending = Select(1001);
             Require(action.IsSelecting && await Select(1001) == null && await Select(1002) == null, "입력 대기 중 추가 선택 차단");
             TargetButtons().Single().onClick.Invoke();
-            Require((await pending)?.TargetPlayerId == 202 &&
-                action.Selections.Select(card => card.CardInstanceId).SequenceEqual(new uint[] { 1003, 1001 }), "선택 순서대로 복수 카드 보관");
-            Require(action.RemoveSelection(1003) && !action.RemoveSelection(1003), "선택 결과 제거");
+            Require((await pending)?.TargetPlayerId == 202 && action.Selections.Single().CardInstanceId == 1001,
+                "공격 대상 선택 결과 확인");
+            action.ClearSelections();
 
             targets = new[] { owner.PlayerId };
             pending = Select(1002);
             action.CancelSelection();
             await Expect<OperationCanceledException>(pending);
-            Require(!action.IsBusy && action.IsWindowOpen && action.Selections.Count == 1, "선택 취소 후 기존 결과 유지");
+            Require(!action.IsBusy && action.IsWindowOpen && action.Selections.Count == 0, "취소한 선택은 저장하지 않음");
             pending = Select(1002);
             TargetButtons().Single().onClick.Invoke();
             Require((await pending)?.TargetPlayerId == owner.PlayerId, "회복 본인 선택");
@@ -102,6 +105,12 @@ public static class PlayerCardActionChecks
             Require((await pending)?.CardInstanceId == 1004 && action.Selections.Count == 1, "낮 방어 반응 입력");
             action.OpenWindow(PlayerCardAction.SelectionMode.Night, new uint[] { 1004 });
             Require((await Select(1004))?.TargetPlayerId == null && action.Selections.Count == 1, "밤 방어 대상 생략");
+
+            action.OpenWindow(PlayerCardAction.SelectionMode.Investigate, new uint[] { 1003, 1004 }, discardLimit: 1);
+            ExecuteEvents.Execute(supply.gameObject, click, ExecuteEvents.pointerClickHandler);
+            Require(action.Selections.Single().CardInstanceId == 1003 && action.ToggleDiscardSelection(1004) &&
+                action.Selections.Single().CardInstanceId == 1004, "경찰 조사 카드 선택 및 교체");
+            Require(action.ToggleDiscardSelection(1004) && action.Selections.Count == 0, "경찰 조사 카드 선택 해제");
 
             targets = new[] { owner.PlayerId, 202u };
             Open();

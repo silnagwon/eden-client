@@ -23,6 +23,7 @@ namespace Eden.Game
         [SerializeField] private Color _faintColor = new(0.55f, 0.55f, 0.6f);
 
         private Color _scarfColor = Color.white;
+        private SpriteRenderer[] _characterSprites;
         private bool _fainted;
         private Coroutine _motion;
 
@@ -39,6 +40,7 @@ namespace Eden.Game
             }
         }
         internal SpriteRenderer TableSurface => _tableSurface;
+        internal SpriteRenderer[] CharacterSprites => _characterSprites ??= GetComponentsInChildren<SpriteRenderer>(true);
         public Vector3 Center => _body.bounds.center;
         internal Bounds SpotlightBounds
         {

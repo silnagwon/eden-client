@@ -103,8 +103,10 @@ public class PlayerHandManager : MonoBehaviour
         BindClick(card);
     }
 
-    internal bool ApplySnapshot(IReadOnlyList<(uint CardInstanceId, CardId CardId)> snapshot)
+    internal bool ApplySnapshot(IReadOnlyList<(uint CardInstanceId, CardId CardId)> snapshot,
+        out IReadOnlyList<Card> created)
     {
+        created = Array.Empty<Card>();
         if (!IsInitialized)
             throw new InvalidOperationException("손패가 초기화되지 않았습니다.");
 
@@ -156,6 +158,7 @@ public class PlayerHandManager : MonoBehaviour
                 card.transform.SetParent(_handRoot, false);
                 TrackCard(card);
             }
+            created = added;
             return true;
         }
         finally
