@@ -69,6 +69,12 @@ namespace Eden.Audio
                 Instance._sfx.PlayOneShot(clip, volume * Instance._sfxVolume);
         }
 
+        /// <summary>정지 컷처럼 짧은 순간 모든 소리를 끊습니다. 재생 위치는 계속 흐릅니다.</summary>
+        internal static void SetMuted(bool muted)
+        {
+            if (Instance != null) Instance._bgm.mute = Instance._sfx.mute = muted;
+        }
+
         /// <summary>SoundRoom에서 상황과 관계없이 BGM을 지정합니다. null이면 멈춥니다. 이 동안 클릭음은 나지 않습니다.</summary>
         public void Preview(AudioClip clip)
         {
