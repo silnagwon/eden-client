@@ -14,13 +14,16 @@ namespace Eden
 
         public CharacterParts Parts => _parts;
 
-        public void Show(CharacterLook look)
+        public void Show(CharacterLook look) => Show(look, null);
+
+        internal void Show(CharacterLook look, Color? fallbackScarfColor)
         {
             Set(_body, true, _parts.Body);
             Set(_face, _parts.TryGetFace(look.FaceId, out var face), face);
             Set(_hat, _parts.TryGetHat(look.HatId, out var hat), hat);
-            Set(_scarf, _parts.TryGetColor(look.ColorId, out var color), _parts.Scarf);
-            _scarf.color = color;
+            bool hasColor = _parts.TryGetColor(look.ColorId, out var color);
+            Set(_scarf, hasColor || fallbackScarfColor.HasValue, _parts.Scarf);
+            _scarf.color = hasColor ? color : fallbackScarfColor.GetValueOrDefault();
         }
 
         private static void Set(Image image, bool visible, CharacterParts.Part part)
