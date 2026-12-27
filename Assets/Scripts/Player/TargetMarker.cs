@@ -145,7 +145,7 @@ public sealed class TargetMarker : MonoBehaviour, IPointerEnterHandler, IPointer
                 point.y < bounds.min.y || point.y > bounds.max.y) continue;
             if (!IsOpaque(renderer.sprite, renderer.transform.InverseTransformPoint(point))) continue;
 
-            // 캐릭터를 맞힌 경우에만 뒤쪽 좌석의 상판 가림을 검사한다.
+            // 캐릭터를 맞힌 경우에만 중앙 상판의 불투명 픽셀에 가려졌는지 검사한다.
             return tableSurface == null || !tableSurface.enabled || !tableSurface.gameObject.activeInHierarchy ||
                    tableSurface.sprite == null || !IsOpaque(tableSurface.sprite, tableSurface.transform.InverseTransformPoint(point));
         }

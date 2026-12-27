@@ -25,6 +25,8 @@ namespace Eden.Game
 
         [Header("Scene")]
         [SerializeField] private Camera sceneCamera;
+        [SerializeField] private Canvas backgroundCanvas;
+        [SerializeField] private SpriteRenderer tableSurface;
         [SerializeField] private Light2D environmentLight;
         [SerializeField] private Light2D lanternLight;
         [SerializeField] private SpriteRenderer unlitGlass;
@@ -88,7 +90,20 @@ namespace Eden.Game
         public bool IsTransitioning => _eveningProgress != TargetProgress;
         public float TransitionSeconds => _isMorning ? morningTransitionSeconds : eveningTransitionSeconds;
 
-        private void OnEnable() => BindFlow(GameFlowController.Instance);
+        private void OnEnable()
+        {
+            if (backgroundCanvas) backgroundCanvas.sortingLayerID = SortingLayer.layers[0].id;
+            // 이전 레이어 설정에서는 뒷줄(2~14)과 앞줄(16~24) 사이에 상판을 그린다.
+            if (tableSurface && unlitGlass &&
+                (SortingLayer.NameToID("TableTop") == 0 || SortingLayer.NameToID("TableFrontPlayers") == 0))
+            {
+                tableSurface.sortingLayerID = unlitGlass.sortingLayerID = SortingLayer.NameToID("TablePlayers");
+                tableSurface.sortingOrder = 15;
+                unlitGlass.sortingOrder = 16;
+                Debug.LogWarning("테이블 정렬 레이어가 누락됐습니다. ProjectSettings/TagManager.asset을 동기화하고 Unity를 다시 열어 주세요.", this);
+            }
+            BindFlow(GameFlowController.Instance);
+        }
 
         private void BindFlow(GameFlowController flow)
         {
