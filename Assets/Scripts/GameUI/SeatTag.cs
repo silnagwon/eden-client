@@ -31,7 +31,8 @@ namespace Eden.Game
         internal bool ContainsHealth(Vector2 point, Camera camera) => _health.isActiveAndEnabled &&
             RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_health.transform, point, camera);
 
-        public void Show(GameState state, uint playerId, bool showHealth)
+        /// <param name="holdHealth">기절을 보여 주기 전이면 체력 표시를 바꾸지 않습니다.</param>
+        public void Show(GameState state, uint playerId, bool showHealth, bool holdHealth = false)
         {
             _local = state.LocalPlayerId == playerId;
             bool? mafia = KnownMafiaStatus(state, playerId);
@@ -45,7 +46,7 @@ namespace Eden.Game
             }
             _turnArrow.gameObject.SetActive(state.TurnPlayerId == playerId);
 
-            _health.Show(state.TryGetHp(playerId, out uint hp) ? hp : null);
+            if (!holdHealth) _health.Show(state.TryGetHp(playerId, out uint hp) ? hp : null);
             SetHealthVisible(showHealth);
         }
 

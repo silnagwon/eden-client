@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Eden.Game
 {
@@ -19,22 +20,41 @@ namespace Eden.Game
         [SerializeField] private Transform _tagAnchor;
         [Tooltip("캐릭터를 가리는 중앙 상판입니다. 바깥 테두리는 포함하지 않습니다.")]
         [SerializeField] private SpriteRenderer _tableSurface;
-        [SerializeField] private float _faintAngle = 78f;
-        [SerializeField] private Color _faintColor = new(0.55f, 0.55f, 0.6f);
+        [Header("기절")]
+        [Tooltip("불이 나간 캐릭터의 색")]
+        [SerializeField] private Color _unlitColor = new(0.13f, 0.12f, 0.17f);
+        [Tooltip("고개를 떨군 만큼 얼굴이 내려가는 거리. 캐릭터 그림 전체가 1입니다.")]
+        [SerializeField, Range(0f, 0.2f)] private float _bowDrop = 0.05f;
+        [SerializeField, Range(0f, 30f)] private float _bowHatAngle = 9f;
 
         private Color _scarfColor = Color.white;
         private SpriteRenderer[] _characterSprites;
         private bool _fainted;
         private Coroutine _motion;
+        private float _light = 1f;
+        private float _bow;
+        private Vector3 _faceRest;
+        private Vector3 _hatRest;
+        private Color? _silhouette;
+        private Material _litMaterial;
+        private (int Layer, int Order) _sorting;
 
-        // 테이블 바깥쪽으로 쓰러집니다.
-        private float FaintAngle => transform.position.x > 0f ? -_faintAngle : _faintAngle;
+        // 전구가 나가듯 꺼졌다가 한 번 켜지고 다시 꺼집니다.
+        private const float DarkSeconds = 0.08f;
+        private const float RelightSeconds = 0.09f;
+        private const float BowSeconds = 0.13f;
+        internal const float BlackoutSeconds = DarkSeconds + RelightSeconds + BowSeconds;
+        private const float WakeSeconds = 0.3f;
+        // 머리 그림에서 모자가 기울어지는 중심
+        private static readonly Vector3 HeadCenter = new(0.5f, 0.6f);
+
+        internal bool IsFainted => _fainted;
         public Vector3 TagPosition
         {
             get
             {
                 var position = _tagAnchor.position;
-                if (!_fainted && _hat.gameObject.activeSelf)
+                if (_hat.gameObject.activeSelf)
                     position.y = Mathf.Max(position.y, _hat.bounds.max.y);
                 return position;
             }
@@ -60,7 +80,10 @@ namespace Eden.Game
             Set(_hat, _parts.TryGetHat(look.HatId, out var hat), hat);
             // 0은 아직 정하지 않은 색입니다.
             _scarfColor = _parts.TryGetColor(look.ColorId, out var color) ? color : Color.gray;
+            _faceRest = _face.transform.localPosition;
+            _hatRest = _hat.transform.localPosition;
             ApplyColor();
+            ApplyBow();
         }
 
         private static void Set(SpriteRenderer view, bool visible, CharacterParts.Part part)
@@ -79,15 +102,77 @@ namespace Eden.Game
         {
             if (_fainted == fainted) return;
             _fainted = fainted;
+            SetSilhouette(null);
+            if (animate && isActiveAndEnabled) Play(fainted ? Blackout() : Wake());
+            else Rest();
+        }
+
+        /// <summary>정지 컷에서 캐릭터를 화면 맨 앞의 단색 그림자로 바꿉니다. null이면 되돌립니다.</summary>
+        internal void SetSilhouette(Material flat, Color ink = default, int order = 0)
+        {
+            if (_silhouette.HasValue == (flat != null)) return;
+            var group = GetComponent<SortingGroup>();
+            if (flat != null)
+            {
+                Rest();
+                _litMaterial = _body.sharedMaterial;
+                _sorting = (group.sortingLayerID, group.sortingOrder);
+                group.sortingLayerID = 0;
+                group.sortingOrder += order;
+                _silhouette = ink;
+            }
+            else
+            {
+                (group.sortingLayerID, group.sortingOrder) = _sorting;
+                _silhouette = null;
+            }
+            _body.sharedMaterial = _scarf.sharedMaterial = _face.sharedMaterial =
+                _eyeCover.sharedMaterial = _hat.sharedMaterial = flat != null ? flat : _litMaterial;
             ApplyColor();
-            Play(Fall(fainted ? FaintAngle : 0f, animate ? 0.45f : 0f));
         }
 
         private void ApplyColor()
         {
-            var shade = _fainted ? _faintColor : Color.white;
+            if (_silhouette is { } ink)
+            {
+                _body.color = _scarf.color = _face.color = _eyeCover.color = _hat.color = ink;
+                return;
+            }
+            var shade = Color.Lerp(_unlitColor, Color.white, _light);
             _body.color = _face.color = _eyeCover.color = _hat.color = shade;
             _scarf.color = _scarfColor * shade;
+        }
+
+        // 말은 몸과 머리가 한 그림이라 얼굴과 모자만 내려 고개를 떨군 것처럼 보이게 합니다.
+        private void ApplyBow()
+        {
+            var tilt = Quaternion.Euler(0f, 0f, -_bowHatAngle * _bow);
+            var drop = Vector3.down * (_bowDrop * _bow);
+            _face.transform.localPosition = _faceRest + drop;
+            _hat.transform.localPosition = HeadCenter + tilt * (_hatRest - HeadCenter) + drop * 0.5f;
+            _hat.transform.localRotation = tilt;
+        }
+
+        private void SetLight(float light)
+        {
+            _light = light;
+            ApplyColor();
+        }
+
+        private void SetBow(float bow)
+        {
+            _bow = bow;
+            ApplyBow();
+        }
+
+        // 재생 중인 동작을 멈추고 현재 상태의 마지막 모습으로 바로 맞춥니다.
+        private void Rest()
+        {
+            if (_motion != null) StopCoroutine(_motion);
+            _motion = null;
+            _figure.localPosition = Vector3.zero;
+            SetLight(_fainted ? 0f : 1f);
+            SetBow(_fainted ? 1f : 0f);
         }
 
         /// <summary>맞았을 때 좌우로 흔듭니다.</summary>
@@ -105,7 +190,9 @@ namespace Eden.Game
 
         private IEnumerator Move(float seconds, System.Func<float, Vector3> offset)
         {
-            SetTilt(0f);
+            // 일어나는 중이었다면 바로 끝낸다.
+            SetLight(1f);
+            SetBow(0f);
             for (float t = 0f; t < 1f; t += Time.deltaTime / seconds)
             {
                 _figure.localPosition = offset(t);
@@ -114,32 +201,37 @@ namespace Eden.Game
             _figure.localPosition = Vector3.zero;
         }
 
-        private IEnumerator Fall(float angle, float seconds)
+        private IEnumerator Blackout()
         {
-            float from = Mathf.DeltaAngle(0f, _figure.localEulerAngles.z);
-            for (float t = 0f; seconds > 0f && t < 1f; t += Time.deltaTime / seconds)
+            SetLight(0f);
+            yield return new WaitForSeconds(DarkSeconds);
+            SetLight(1f);
+            yield return new WaitForSeconds(RelightSeconds);
+            SetLight(0f);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / BowSeconds)
             {
-                SetTilt(Mathf.Lerp(from, angle, t * t));
+                SetBow(1f - (1f - t) * (1f - t));
                 yield return null;
             }
-            SetTilt(angle);
+            SetBow(1f);
         }
 
-        // 가장자리 좌석에서도 쓰러진 캐릭터가 채팅이나 행동 버튼을 덮지 않도록
-        // 몸의 중심을 고정하고 기울어진 정도에 맞춰 좌석 폭 안으로 줄인다.
-        private void SetTilt(float angle)
+        private IEnumerator Wake()
         {
-            float scale = Mathf.Lerp(1f, 0.58f, Mathf.InverseLerp(0f, _faintAngle, Mathf.Abs(angle)));
-            var center = _body.transform.localPosition;
-            _figure.localRotation = Quaternion.Euler(0f, 0f, angle);
-            _figure.localScale = Vector3.one * scale;
-            _figure.localPosition = center - _figure.localRotation * (center * scale);
+            for (float t = 0f; t < 1f; t += Time.deltaTime / WakeSeconds)
+            {
+                SetLight(t);
+                SetBow(1f - t);
+                yield return null;
+            }
+            SetLight(1f);
+            SetBow(0f);
         }
 
         private void OnDisable()
         {
-            _motion = null;
-            SetTilt(_fainted ? FaintAngle : 0f);
+            SetSilhouette(null);
+            Rest();
         }
     }
 }

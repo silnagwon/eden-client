@@ -33,6 +33,9 @@ namespace Eden.Game
         private double _duration;
         private bool _incoming;
 
+        /// <summary>막지 못한 전기가 나에게 닿기까지 걸리는 시간입니다.</summary>
+        internal const float StrikeSeconds = 0.1f;
+
         internal bool IsOpen => _stage.activeInHierarchy;
 
         private float Progress => _duration <= 0 ? 1f
@@ -136,12 +139,19 @@ namespace Eden.Game
         {
             float from = Progress;
             _group.alpha = 1f;
-            for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / 0.1f)
+            for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / StrikeSeconds)
             {
                 _wire.Show(Mathf.Lerp(from, 1f, t), burst: 1f + t);
                 yield return null;
             }
-            SetResult(hp == 0 ? "기절" : "-1", _hitColor);
+            if (hp == 0)
+            {
+                // 기절은 FaintEffect의 정지 컷과 암전이 이어받습니다.
+                _stage.SetActive(false);
+                _playing = null;
+                yield break;
+            }
+            SetResult("-1", _hitColor);
             for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / 0.65f)
             {
                 _flash.color = new Color(1f, 0.97f, 0.8f, 0.85f * Mathf.Max(0f, 1f - t * 2.5f));

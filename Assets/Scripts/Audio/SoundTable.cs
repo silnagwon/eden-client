@@ -18,7 +18,8 @@ namespace Eden.Audio
         PlayerOut = 17,
         RoundResult = 18,
         Win = 19,
-        Lose = 20
+        Lose = 20,
+        Faint = 21
     }
 
     /// <summary>소리와 음원의 연결표입니다. 음원을 바꿀 때는 Resources/SoundTable 에셋만 고칩니다.</summary>

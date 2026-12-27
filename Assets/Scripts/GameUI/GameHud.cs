@@ -95,7 +95,13 @@ namespace Eden.Game
             _wireDefense = FindAnyObjectByType<WireDefenseView>();
         }
 
-        private void OnEnable() => BindFlow(GameFlowController.Instance);
+        private void OnEnable()
+        {
+            _board.FaintsShown += ShowSettledHealth;
+            BindFlow(GameFlowController.Instance);
+        }
+
+        private void ShowSettledHealth() => ShowLocalHealth(_flow != null ? _flow.State : null);
 
         private void BindFlow(GameFlowController flow)
         {
@@ -121,6 +127,7 @@ namespace Eden.Game
 
         private void OnDisable()
         {
+            _board.FaintsShown -= ShowSettledHealth;
             BindActions(null);
             _drops.CancelDrag();
             _spotlight.Clear();
@@ -291,8 +298,13 @@ namespace Eden.Game
             _investigationHistory.content.anchoredPosition = Vector2.zero;
         }
 
+        // 기절시킨 카드가 화면에 나오기 전에는 체력과 안내로 결과를 먼저 알리지 않는다.
+        private bool IsLocalFaintPending(GameState state) =>
+            state?.LocalPlayerId is uint id && _board.IsFaintPending(id);
+
         private void ShowLocalHealth(GameState state)
         {
+            if (IsLocalFaintPending(state)) return;
             _localHealth.Show(state?.LocalPlayerId is uint id && state.TryGetHp(id, out uint hp) ? hp : null);
         }
 
@@ -396,6 +408,7 @@ namespace Eden.Game
             bool selecting)
         {
             if (_flow.IsReconnecting) return "서버에 다시 연결하는 중입니다.";
+            if (IsLocalFaintPending(state)) return string.Empty;
             if (state.IsPlaying && state.IsLocalParticipant && !participating) return "기절했습니다.\n다음 라운드에 일어납니다.";
             if (selecting) return "대상을 고르세요.\n빈 곳을 누르면 취소합니다.";
             if (_picking != null) return "조사할 사람을 고르세요.";

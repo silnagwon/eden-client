@@ -17,6 +17,7 @@
 | SFX/QuestComplete | [correct-bell](https://opengameart.org/content/correct-bell) | Fupi |
 | SFX/RoundResult | [daylight-stinger](https://opengameart.org/content/daylight-stinger) | SterlingRay |
 | SFX/Win | [win-jingle](https://opengameart.org/content/win-jingle) | Fupi |
+| SFX/Faint | [sfx-circuit-breaker](https://opengameart.org/content/sfx-circuit-breaker) | CleytonKauffman |
 
 일부 효과음은 앞뒤 무음과 길이를 자르고 음량을 맞춘 편집본입니다.
 

@@ -59,3 +59,6 @@ MonoBehaviour:
   - Id: 20
     Clip: {fileID: 8300000, guid: ad4db68ded4aefc4280806c0dea8000c, type: 3}
     Volume: 0.8
+  - Id: 21
+    Clip: {fileID: 8300000, guid: 0b4d3bbb038ae6249aa2e882c6aeed71, type: 3}
+    Volume: 0.8

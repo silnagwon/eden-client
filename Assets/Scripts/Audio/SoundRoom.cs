@@ -125,6 +125,7 @@ namespace Eden.Audio
             SoundId.RoundResult => "라운드 결과",
             SoundId.Win => "승리",
             SoundId.Lose => "패배",
+            SoundId.Faint => "기절",
             _ => id.ToString()
         };
     }

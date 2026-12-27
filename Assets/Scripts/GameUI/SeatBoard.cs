@@ -22,6 +22,8 @@ namespace Eden.Game
 
         // 중간에 나간 사람이 있어도 다른 사람의 자리는 옮기지 않습니다.
         private readonly Dictionary<uint, (SeatView Seat, SeatTag Tag)> _players = new();
+        // 기절은 확정됐지만 원인이 된 카드를 아직 보여 주지 않은 참가자
+        private readonly HashSet<uint> _pendingFaints = new();
         private GameFlowController _flow;
         private Camera _camera;
         private float _baseSize;
@@ -110,6 +112,30 @@ namespace Eden.Game
             if (Current == this) Current = null;
         }
 
+        /// <summary>카드 결과로 생긴 기절을 ShowFaint가 불릴 때까지 미룹니다. 카드 연출을 재생하는 쪽에서 켭니다.</summary>
+        internal bool DefersFaints { get; set; }
+        /// <summary>미뤄 둔 기절이 화면에 반영된 뒤에 알립니다.</summary>
+        internal event Action FaintsShown;
+        internal IReadOnlyCollection<uint> PendingFaints => _pendingFaints;
+        internal bool IsFaintPending(uint playerId) => _pendingFaints.Contains(playerId);
+
+        internal void ShowFaints(IEnumerable<uint> playerIds, bool animate)
+        {
+            bool shown = false;
+            foreach (uint id in playerIds)
+            {
+                if (!_pendingFaints.Remove(id)) continue;
+                shown = true;
+                if (!_players.TryGetValue(id, out var entry)) continue;
+                entry.Seat.SetFainted(true, animate);
+                if (_flow != null) entry.Tag.Show(_flow.State, id, ShowHealth(id));
+            }
+            if (shown) FaintsShown?.Invoke();
+        }
+
+        /// <summary>연출이 중단되면 남은 기절을 바로 반영합니다.</summary>
+        internal void SettleFaints() => ShowFaints(_pendingFaints.ToArray(), animate: false);
+
         public SeatView Find(uint playerId) => _players.TryGetValue(playerId, out var entry) ? entry.Seat : null;
 
         // 카드 규칙이나 체력 공개 조건을 적용하기 전에 맨 앞의 보이는 캐릭터를 고른다.
@@ -164,7 +190,23 @@ namespace Eden.Game
             if ((changes & (GameChange.Round | GameChange.Restored)) != 0 || !state.IsRoundActive ||
                 (HoveredPlayerId is uint id && !state.PlayerIds.Contains(id)))
                 SetHoveredPlayer(null);
-            if (changes != GameChange.Timer) Refresh(state, animate: true);
+            TrackFaints(changes, state);
+            if (changes != GameChange.Timer) Refresh(state, animate: (changes & GameChange.Restored) == 0);
+        }
+
+        private void TrackFaints(GameChange changes, GameState state)
+        {
+            const GameChange interrupt = GameChange.RoundResult | GameChange.Round | GameChange.GameStarted |
+                GameChange.GameEnded | GameChange.ReturnedToRoom | GameChange.Disconnected | GameChange.Session |
+                GameChange.Restored;
+            if ((changes & interrupt) != 0)
+            {
+                SettleFaints();
+                return;
+            }
+            if (!DefersFaints || (changes & (GameChange.MorningAttackResult | GameChange.NightCardResult)) == 0) return;
+            foreach (var (id, entry) in _players)
+                if (state.IsFainted(id) && !entry.Seat.IsFainted && state.PlayerIds.Contains(id)) _pendingFaints.Add(id);
         }
 
         private void Refresh(GameState state, bool animate)
@@ -182,8 +224,9 @@ namespace Eden.Game
 
                 foreach (var member in state.Members)
                     if (member.PlayerId == id) seat.Show(new CharacterLook(member.HatId, member.FaceId, member.ColorId));
-                seat.SetFainted(state.IsFainted(id), animate);
-                tag.Show(state, id, ShowHealth(id));
+                bool pending = _pendingFaints.Contains(id);
+                if (!pending) seat.SetFainted(state.IsFainted(id), animate);
+                tag.Show(state, id, ShowHealth(id), holdHealth: pending);
             }
         }
 

@@ -13,6 +13,7 @@ namespace Eden.Game
     {
         [SerializeField] private SeatBoard _board;
         [SerializeField] private CardDatabase _cards;
+        [SerializeField] private FaintEffect _faint;
 
         [Header("가운데 띠")]
         [SerializeField] private CanvasGroup _banner;
@@ -38,20 +39,17 @@ namespace Eden.Game
         [SerializeField] private Color _guard = new(0.55f, 0.75f, 1f);
         [SerializeField] private Color _loot = new(0.8f, 0.62f, 1f);
 
-        [Header("기절 텍스트")]
-        [SerializeField, Min(0.1f)] private float _faintTextScale = 1.4f;
-        [SerializeField, ColorUsage(false)] private Color _faintColor = Color.red;
-
         // 밤 결과가 많아도 재생 시간을 제한한다.
         private const float NightEffectsSeconds = 3f;
         private const float PopSeconds = 0.8f;
+        // 마지막 카드부터 암전이 끝날 때까지 남겨 두는 시간
+        private const float FaintSeconds = 0.6f;
         // 설명이 있을 때 제목을 올리는 높이
         private const float TitleOffset = 24f;
 
         private readonly Queue<IEnumerator> _steps = new();
         private GameFlowController _flow;
         private GameState _previousState;
-        private TMP_Text _lastPop;
         private bool _playing;
 
         private void Awake()
@@ -69,12 +67,14 @@ namespace Eden.Game
             _previousState = _flow.State;
             _flow.StateChanged += OnStateChanged;
             _flow.CardUsed += OnCardUsed;
+            _board.DefersFaints = true;
             // 직업은 화면을 여는 동안 이미 도착해 있습니다.
             if (_flow.State.Phase == GamePhase.Preparing && _flow.State.Job is PlayerJob job) Play(RevealJob(job));
         }
 
         private void OnDisable()
         {
+            _board.DefersFaints = false;
             ResetPresentation();
             _previousState = null;
             if (_flow == null) return;
@@ -86,7 +86,7 @@ namespace Eden.Game
         {
             StopAllCoroutines();
             _steps.Clear();
-            _lastPop = null;
+            _faint.Cancel();
             _playing = false;
             Hide(_banner);
             Hide(_jobCard);
@@ -148,11 +148,10 @@ namespace Eden.Game
                 if (_board.Find(turn) is { } seat) seat.Hop();
                 if (state.IsMyTurn) Play(ShowBanner("내 차례", "카드 2장을 받았습니다", 0.7f, state, myTurn: true));
             }
-            if (Has(GameChange.MorningAttackResult) && state.MorningAttack is { } attack) Play(ShowAttack(attack.TargetPlayerId, attack.Blocked));
+            if (Has(GameChange.MorningAttackResult) && state.MorningAttack is { } attack)
+                Play(ShowAttack(attack.TargetPlayerId, attack.Blocked, attack.TargetHp == 0));
             if (Has(GameChange.NightCardResult)) Play(ShowNight(state.LastNightCards, Time.time));
-            if (Has(GameChange.Health) && Has(GameChange.MorningAttackResult | GameChange.NightCardResult) &&
-                !Has(GameChange.Restored) && previous != null && previous.Round == state.Round)
-                Play(ShowFaints(previous, state));
+            if (Has(GameChange.MorningAttackResult | GameChange.NightCardResult)) Play(ShowFaints());
             if (Has(GameChange.PoliceResult) && state.Job == PlayerJob.POLICE && state.PoliceResults.Count > 0) ShowSuspect(state);
             if (Has(GameChange.QuestCompleted) && state.CompletedQuest is { } quest)
                 Play(ShowBanner("퀘스트 완료", $"정산 때 {quest.BonusScore}점을 받습니다", 1f));
@@ -240,7 +239,7 @@ namespace Eden.Game
             Destroy(card.gameObject);
         }
 
-        private IEnumerator ShowAttack(uint target, bool blocked)
+        private IEnumerator ShowAttack(uint target, bool blocked, bool fainted)
         {
             if (blocked)
             {
@@ -248,16 +247,19 @@ namespace Eden.Game
                 Pop(target, "방어", _guard);
                 yield break;
             }
+            // 내가 기절할 때는 전기가 전선 끝에 닿는 순간에 맞춘다.
+            if (fainted && _flow.State.LocalPlayerId == target)
+                yield return new WaitForSecondsRealtime(WireDefenseView.StrikeSeconds);
             Hit(target, "-1");
-            yield return new WaitForSeconds(0.35f);
+            if (!fainted) yield return new WaitForSeconds(0.35f);
         }
 
         private IEnumerator ShowNight(NightCardResult result, float receivedAt)
         {
             float each = Mathf.Min(0.6f, NightEffectsSeconds / Mathf.Max(1, result.Effects.Count));
-            // 정산이 큐를 비우기 전에 마지막 카드 문구와 기절 문구가 차례로 끝날 시간을 남긴다.
+            // 정산이 큐를 비우기 전에 암전까지 끝날 시간을 남긴다.
             const float frameMargin = 0.15f;
-            float cardDeadline = receivedAt + NightEffectsSeconds - 2f * PopSeconds - frameMargin;
+            float cardDeadline = receivedAt + NightEffectsSeconds - FaintSeconds - frameMargin;
             for (int i = 0; i < result.Effects.Count; i++)
             {
                 var (type, target, amount) = result.Effects[i];
@@ -276,22 +278,9 @@ namespace Eden.Game
             }
         }
 
-        private IEnumerator ShowFaints(GameState previous, GameState result)
+        private IEnumerator ShowFaints()
         {
-            bool started = false;
-            foreach (var (id, hp) in result.Health)
-            {
-                if (hp != 0 || !previous.TryGetHp(id, out var before) || before == 0) continue;
-
-                // Rise는 큐와 별도로 실행된다. 직전 효과가 끝난 뒤 동시 기절자는 함께 표시한다.
-                if (!started)
-                    while (_lastPop != null) yield return null;
-                if (!_flow.State.IsFainted(id) || _board.Find(id) == null) continue;
-                Pop(id, "기절", _faintColor, _faintTextScale);
-                started = true;
-            }
-            if (started)
-                while (_lastPop != null) yield return null;
+            if (_board.PendingFaints.Count > 0) yield return _faint.Play();
         }
 
         private IEnumerator ShowCardOver(CardId id, uint target, float seconds)
@@ -316,7 +305,6 @@ namespace Eden.Game
         private void Pop(uint target, string text, Color color, float textScale)
         {
             var pop = Instantiate(_popTemplate, _effects);
-            _lastPop = pop;
             // 긴 문구도 기존 중앙 위치에서 한 줄로 유지한다.
             pop.fontSize *= textScale;
             pop.rectTransform.sizeDelta *= textScale;
