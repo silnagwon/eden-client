@@ -36,33 +36,14 @@ namespace Eden.Game
             if (_camera != null) _baseSize = _camera.orthographicSize;
             FitTable();
             _tagTemplate.gameObject.SetActive(false);
-            EnsureBackSeatSorting();
-            foreach (var seat in _seats) seat.gameObject.SetActive(false);
-        }
-
-        private void EnsureBackSeatSorting()
-        {
-            // 정렬 레이어가 누락되면 Unity는 뒷좌석을 조명이 없는 Default로 읽는다.
-            int backLayer = SortingLayer.NameToID("TableBackPlayers");
-            bool fallback = false;
+            // 앞줄 레이어가 없는 이전 프로젝트 설정에서도 기본 플레이어 조명을 받게 한다.
+            bool missingFrontLayer = SortingLayer.NameToID("TableFrontPlayers") == 0;
             foreach (var seat in _seats)
             {
-                var table = seat.TableSurface;
-                if (!table) continue;
-                var group = seat.GetComponent<SortingGroup>();
-                if (backLayer != 0 && SortingLayer.GetLayerValueFromID(backLayer) < SortingLayer.GetLayerValueFromID(table.sortingLayerID))
-                {
-                    if (group.sortingLayerID != backLayer) group.sortingLayerID = backLayer;
-                    continue;
-                }
-
-                // 좌석 정렬 순서(2, 4, …)를 유지하면서 상판과 그림자 뒤에 배치한다.
-                group.sortingLayerID = table.sortingLayerID;
-                group.sortingOrder += table.sortingOrder - 2 * _seats.Length - 2;
-                fallback = true;
+                if (missingFrontLayer && !seat.TableSurface)
+                    seat.GetComponent<SortingGroup>().sortingLayerName = "TablePlayers";
+                seat.gameObject.SetActive(false);
             }
-            if (fallback)
-                Debug.LogWarning("TableBackPlayers 정렬 레이어를 사용할 수 없어 테이블 조명을 사용합니다. ProjectSettings/TagManager.asset을 동기화한 뒤 Unity를 다시 열어 주세요.", this);
         }
 
         private void Update()

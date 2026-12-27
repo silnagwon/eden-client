@@ -17,7 +17,7 @@ namespace Eden.Game
         [SerializeField] private SpriteRenderer _eyeCover;
         [SerializeField] private SpriteRenderer _hat;
         [SerializeField] private Transform _tagAnchor;
-        [Tooltip("탁자 뒤 좌석에만 연결하는 상판입니다.")]
+        [Tooltip("캐릭터를 가리는 중앙 상판입니다. 바깥 테두리는 포함하지 않습니다.")]
         [SerializeField] private SpriteRenderer _tableSurface;
         [SerializeField] private float _faintAngle = 78f;
         [SerializeField] private Color _faintColor = new(0.55f, 0.55f, 0.6f);

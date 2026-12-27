@@ -12,6 +12,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
     PlayerJob job;
     uint id, owner, cycle;
     bool waitingForDraw, night, readyAfterGame;
+    (CardId Card, uint Target)? pendingMorning;
     long actAt = long.MaxValue, checkAt = long.MaxValue, progressBy = long.MaxValue;
     public int Turns { get; private set; }
     public int Nights { get; private set; }
@@ -132,13 +133,22 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
             var request = ChooseAction();
             if (!night) Turns++;
             await Send(request);
-            // 밤 패스에는 별도 응답이 없다. 다른 행동은 손패 변경 또는 턴 전환을 기다린다.
+            // 밤 패스에는 별도 응답이 없다.
             if (request is not UseNoCardNightRequest) checkAt = now + 5000;
         }
         if (now >= checkAt)
         {
-            log.Warn($"{name} 행동 후 5초간 손패/턴 갱신 없음");
-            checkAt = long.MaxValue;
+            if (pendingMorning.HasValue)
+            {
+                // 서버가 잘못된 카드 요청을 응답 없이 거절할 수 있다. 재사용하지 않고 턴만 넘긴다.
+                log.Warn($"{name} 5초간 낮 카드 결과 없음. 턴 종료 요청");
+                await EndMorningTurn();
+            }
+            else
+            {
+                log.Warn($"{name} 행동 후 5초간 손패/턴 갱신 없음");
+                checkAt = long.MaxValue;
+            }
         }
         if (now >= progressBy)
         {
@@ -146,6 +156,13 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
             progressBy = long.MaxValue;
         }
         return true;
+    }
+
+    async Task EndMorningTurn()
+    {
+        pendingMorning = null;
+        await Send(new EndTurnRequest());
+        checkAt = Environment.TickCount64 + 5000;
     }
 
     void UpdatePlayers(PlayerHp[] hps)
@@ -162,6 +179,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
             or RoundResultNotification or GameEndedNotification)
         {
             waitingForDraw = night = false;
+            pendingMorning = null;
             actAt = checkAt = long.MaxValue;
             progressBy = Environment.TickCount64 + 30000;
             if (index == 1 && packet is not TurnStartedNotification)
@@ -196,24 +214,36 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
                 break;
             case HandUpdatedNotification p:
                 hand = p.cards;
-                checkAt = long.MaxValue;
+                // 낮에는 손패보다 나중에 오는 사용 결과까지 기다린다.
+                if (!pendingMorning.HasValue) checkAt = long.MaxValue;
                 if (waitingForDraw)
                 {
                     waitingForDraw = false;
                     actAt = Environment.TickCount64 + delay;
                 }
                 break;
+            case MorningCardUsedNotification p when p.playerId == id &&
+                pendingMorning == (p.cardId, p.targetPlayerId):
+                // 공격 승인 직후에는 방어 대기 중이라 서버가 턴 종료를 받지 않는다.
+                if (p.cardId == AttackCard) checkAt = Environment.TickCount64 + 5000;
+                else await EndMorningTurn();
+                break;
             case AttackGuardGuideNotification:
                 var defense = mode == "pass" ? null : hand.FirstOrDefault(c => c.cardId == DefenseCard);
                 await Send(new GuardAttackMorningRequest { useDefense = defense != null, cardInstanceId = defense?.cardInstanceId });
                 break;
-            case MorningAttackResultNotification p when p.targetHp == 0:
-                standing.Remove(p.targetPlayerId);
+            case MorningAttackResultNotification p:
+                if (p.targetHp == 0) standing.Remove(p.targetPlayerId);
+                if (p.attackerId == id && pendingMorning == (AttackCard, p.targetPlayerId))
+                    await EndMorningTurn();
                 break;
             case PlayerEliminatedNotification p:
                 standing.Remove(p.playerId);
+                // 방어 중 대상이 퇴장하면 서버는 공격 결과 없이 턴을 재개한다.
+                if (pendingMorning == (AttackCard, p.playerId)) await EndMorningTurn();
                 break;
             case DiscardRequiredNotification p:
+                pendingMorning = null;
                 if (p.count == 0 || p.count > hand.Length)
                     log.Warn($"{name} 잘못된 버리기 요구 {p.count}/{hand.Length}");
                 else
@@ -280,6 +310,8 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
                 _ => 0
             }
         };
-        return night ? new UseCardNightRequest { cardDatas = [use] } : new UseCardMorningRequest { cardDatas = [use] };
+        if (night) return new UseCardNightRequest { cardDatas = [use] };
+        pendingMorning = (card.cardId, use.targetPlayerId);
+        return new UseCardMorningRequest { cardDatas = [use] };
     }
 }

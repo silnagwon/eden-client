@@ -73,7 +73,7 @@ namespace Eden.Game
                     if (_beam == null || _board == null) return;
                     _seat = _board.Find(next.Id);
                     if (_seat == null || !_seat.isActiveAndEnabled) return;
-                    // 상판 뒤쪽 좌석은 TableBackPlayers에 있다. 같은 레이어의 모든 말 뒤에 그린다.
+                    // 좌석과 같은 레이어에서 모든 말 뒤에 그린다.
                     _beam.sortingLayerID = _seat.GetComponent<SortingGroup>().sortingLayerID;
                 }
                 else if (_profile == null || !_profile.isActiveAndEnabled) return;
