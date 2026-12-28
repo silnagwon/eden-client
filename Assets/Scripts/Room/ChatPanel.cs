@@ -125,7 +125,9 @@ namespace Eden.Room
         {
             var channel = ExpectedChannel();
             bool canSend = channel.HasValue && !RequiresAction;
-            _channelLabel.text = channel.HasValue ? ChatMessageItem.ChannelName(channel.Value) + " 채팅" : "읽기 전용";
+            _channelLabel.text = channel.HasValue && channel != ChatChannel.All
+                ? ChatMessageItem.ChannelName(channel.Value) + " 채팅"
+                : string.Empty;
             if (!canSend)
             {
                 if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == _input.gameObject)
