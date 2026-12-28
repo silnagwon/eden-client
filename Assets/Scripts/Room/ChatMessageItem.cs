@@ -8,7 +8,15 @@ namespace Eden.Room
     {
         [SerializeField] private TMP_Text _name;
         [SerializeField] private TMP_Text _message;
-        [SerializeField] private TMP_Text _channel;
+
+        private int _prefixLength;
+        private Color32 _prefixColor;
+
+        private void Awake()
+        {
+            // 대기실은 이름과 본문을 따로 표시한다.
+            if (_name == null) _message.OnPreRenderText += TintPrefix;
+        }
 
         internal static string ChannelName(ChatChannel channel) => channel switch
         {
@@ -18,23 +26,43 @@ namespace Eden.Room
             _ => "기타",
         };
 
-        public void Show(ChatNotification chat)
+        public void Show(ChatNotification chat) => Show(chat.nickname, chat.message, chat.channel);
+
+        public void Show(string nickname, string message) => Show(nickname, message, ChatChannel.All);
+
+        private void Show(string nickname, string message, ChatChannel channel)
         {
-            Show(chat.nickname, chat.message);
-            if (_channel == null) return;
-            _channel.text = ChannelName(chat.channel);
-            _channel.color = chat.channel switch
+            if (_name != null)
             {
-                ChatChannel.Mafia => new Color32(155, 39, 26, 255),
-                ChatChannel.Fainted => new Color32(85, 58, 132, 255),
-                _ => new Color32(27, 85, 110, 255),
+                _name.text = nickname;
+                _message.text = message;
+                return;
+            }
+
+            string prefix = channel == ChatChannel.All
+                ? $"{nickname}:"
+                : $"[{ChannelName(channel)}] {nickname}:";
+            _prefixLength = prefix.Length;
+            _prefixColor = channel switch
+            {
+                ChatChannel.Mafia => new Color32(255, 158, 139, 255),
+                ChatChannel.Fainted => new Color32(207, 184, 255, 255),
+                _ => new Color32(230, 213, 183, 255),
             };
+            _message.text = $"{prefix} {message}";
         }
 
-        public void Show(string nickname, string message)
+        // 사용자 입력은 리치 텍스트로 해석하지 않고 발신자 부분만 색칠한다.
+        private void TintPrefix(TMP_TextInfo info)
         {
-            _name.text = nickname;
-            _message.text = message;
+            for (int i = 0; i < info.characterCount; i++)
+            {
+                var c = info.characterInfo[i];
+                if (c.index >= _prefixLength) break;
+                if (!c.isVisible) continue;
+                var colors = info.meshInfo[c.materialReferenceIndex].colors32;
+                for (int j = 0; j < 4; j++) colors[c.vertexIndex + j] = _prefixColor;
+            }
         }
     }
 }
