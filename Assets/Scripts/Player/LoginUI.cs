@@ -10,6 +10,7 @@ namespace Eden
     {
         [SerializeField] private TMP_InputField _name;
         [SerializeField] private Button _loginButton;
+        [SerializeField] private Button _quitButton;
         [SerializeField] private string _nextScene = "CreateRoomScene";
 
         private void Awake()
@@ -17,6 +18,16 @@ namespace Eden
             _name.characterLimit = PlayerProfile.NicknameMaxLength;
             _name.text = PlayerProfile.Nickname;
             _loginButton.onClick.AddListener(Login);
+            _quitButton.onClick.AddListener(QuitGame);
+        }
+
+        private static void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         private void Login()
