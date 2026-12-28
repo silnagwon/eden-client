@@ -3504,22 +3504,6 @@ PrefabInstance:
       propertyPath: m_TextStyleHashCode
       value: -1183493901
       objectReference: {fileID: 0}
-    - target: {fileID: 6854421783852496260, guid: ac920d37ae712be4dbb2ecc2d7c23db8, type: 3}
-      propertyPath: m_AnchorMax.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 6854421783852496260, guid: ac920d37ae712be4dbb2ecc2d7c23db8, type: 3}
-      propertyPath: m_AnchorMax.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 6854421783852496260, guid: ac920d37ae712be4dbb2ecc2d7c23db8, type: 3}
-      propertyPath: m_AnchorMin.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 6854421783852496260, guid: ac920d37ae712be4dbb2ecc2d7c23db8, type: 3}
-      propertyPath: m_AnchorMin.y
-      value: 0
-      objectReference: {fileID: 0}
     - target: {fileID: 7165790780801979316, guid: ac920d37ae712be4dbb2ecc2d7c23db8, type: 3}
       propertyPath: m_fontColor32.rgba
       value: 4279374871
