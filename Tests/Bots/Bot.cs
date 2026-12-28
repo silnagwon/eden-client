@@ -2,6 +2,11 @@ using Eden.Network;
 using Eden.Network.Protocol;
 using static Eden.Network.Protocol.CardId;
 
+sealed class BotRequestException(string name, Result result) : InvalidOperationException($"{name} {result}")
+{
+    public Result Result { get; } = result;
+}
+
 sealed class Bot(TcpSession session, int index, string mode, int seed, int delay, RunLog log,
     CancellationToken token) : IDisposable
 {
@@ -16,21 +21,62 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
     long actAt = long.MaxValue, checkAt = long.MaxValue, progressBy = long.MaxValue;
     public int Turns { get; private set; }
     public int Nights { get; private set; }
-    public bool RoundComplete { get; private set; }
+    public uint PlayerId => id;
+    public int Index => index;
+    public RoomStateNotification? Room { get; private set; }
+    public bool Playing { get; private set; }
+    public bool RoomRemoved { get; private set; }
+    public bool Kicked { get; private set; }
+    // 정산과 다음 라운드 시작이 한 번의 Pump에서 처리돼도 자동 검사가 첫 정산을 놓치지 않는다.
+    public bool FirstRoundComplete { get; private set; }
+
+    public static async Task<Bot> Connect(BotOptions options, int index, RunLog log, CancellationToken token)
+    {
+        var connection = await TcpSession.ConnectAsync(options.Host, options.Port, token, enableHeartbeat: true);
+        var bot = new Bot(connection, index, options.Mode, options.Seed, options.DelayMs, log, token);
+        try
+        {
+            await bot.Login(options.Auto ? Environment.GetEnvironmentVariable($"EDEN_BOT_NAME_{index}") : null);
+            return bot;
+        }
+        catch
+        {
+            bot.Dispose();
+            throw;
+        }
+    }
 
     public void Dispose() => session.Dispose();
 
     async Task Send(IRequest request)
     {
         log.Packet(name, "->", request);
-        await session.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(5), token);
+        try
+        {
+            await session.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        catch (Exception e) when (!token.IsCancellationRequested && !session.IsConnected)
+        {
+            throw new IOException($"{name} 송신 중 연결 종료", e);
+        }
     }
 
     bool Read(out IServerPacket packet)
     {
         if (!session.TryDequeue(out packet)) return false;
         log.Packet(name, "<-", packet);
-        if (packet is RoomStateNotification state) owner = state.ownerId;
+        switch (packet)
+        {
+            case RoomStateNotification state:
+                Room = state;
+                owner = state.ownerId;
+                Playing = state.isPlaying;
+                break;
+            case GameStartedNotification: Playing = true; break;
+            // 정산 뒤 대기실 상태를 받아야 다시 인원을 조정할 수 있다.
+            case RoomRemovedNotification: RoomRemoved = true; break;
+            case KickedNotification: Kicked = true; break;
+        }
         return true;
     }
 
@@ -43,8 +89,8 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
             while (Read(out var packet))
             {
                 if (packet is T response) return response;
-                if (packet is KickedNotification or RoomRemovedNotification)
-                    throw new InvalidOperationException($"{name} {packet.GetType().Name}");
+                if (RoomRemoved || Kicked)
+                    throw new BotRequestException(name, RoomRemoved ? Result.RoomNotFound : Result.NotInRoom);
             }
             if (!session.IsConnected) throw new IOException($"{name} 연결 종료", session.DisconnectError);
             await Task.Delay(15, token);
@@ -54,12 +100,12 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
 
     void Check(Result result)
     {
-        if (result != Result.Ok) throw new InvalidOperationException($"{name} {result}");
+        if (result != Result.Ok) throw new BotRequestException(name, result);
     }
 
-    public async Task Login()
+    async Task Login(string? nickname)
     {
-        await Send(new SetNicknameRequest { nickname = name });
+        await Send(new SetNicknameRequest { nickname = string.IsNullOrWhiteSpace(nickname) ? name : nickname });
         var login = await Receive<SetNicknameResponse>();
         Check(login.result);
         id = login.playerId;
@@ -68,7 +114,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
         Check((await Receive<CustomizeCharacterResponse>()).result);
     }
 
-    public async Task<RoomSummary> FindRoom(string room)
+    public async Task<RoomSummary> FindRoom(string? roomName, uint? roomId)
     {
         await Send(new GetAllRoomRequest());
         List<RoomSummary> matches = [];
@@ -76,8 +122,10 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
         do
         {
             page = await Receive<GetAllRoomResponse>();
-            matches.AddRange(page.rooms.Where(r => r.roomName == room));
+            matches.AddRange(page.rooms.Where(r => roomId.HasValue ? r.roomId == roomId : r.roomName == roomName));
         } while (!page.isLast);
+        if (roomId.HasValue && matches.Count == 0)
+            throw new BotRequestException($"방 #{roomId}", Result.RoomNotFound);
         if (matches.Count != 1)
             throw new InvalidOperationException($"같은 이름의 방이 {matches.Count}개입니다. 서버 주소와 고유한 방 이름을 확인하세요.");
         return matches[0];
@@ -105,7 +153,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
         Check((await Receive<StartGameResponse>()).result);
     }
 
-    public async Task<bool> Pump()
+    public async Task<bool> Pump(bool managed = false)
     {
         while (Read(out var packet))
         {
@@ -114,7 +162,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
                 log.Info($"{name} {packet.GetType().Name}");
                 return false;
             }
-            if (packet is RoomStateNotification && owner == id && index != 0)
+            if (!managed && packet is RoomStateNotification && owner == id && index != 0)
             {
                 log.Info($"{name} 방장 위임으로 퇴장");
                 return false;
@@ -197,7 +245,6 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
         {
             case RoundStartedNotification p:
                 UpdatePlayers(p.hps);
-                RoundComplete = false;
                 break;
             case JobAssignedNotification p:
                 job = p.job;
@@ -261,7 +308,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
                 Nights++;
                 break;
             case RoundResultNotification:
-                RoundComplete = true;
+                FirstRoundComplete = true;
                 break;
             case GameEndedNotification:
                 progressBy = long.MaxValue;
@@ -270,7 +317,7 @@ sealed class Bot(TcpSession session, int index, string mode, int seed, int delay
                 break;
             case RoomStateNotification { isPlaying: false } when readyAfterGame:
                 readyAfterGame = false;
-                await Send(new ReadyRequest { isReady = true });
+                if (owner != id) await Send(new ReadyRequest { isReady = true });
                 break;
             case ReadyResponse p when p.result != Result.Ok:
                 log.Warn($"{name} 재준비 실패 {p.result}");

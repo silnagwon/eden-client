@@ -1,111 +1,74 @@
-using Eden.Network;
-using Eden.Network.Protocol;
-
-const string usage = """
-    dotnet run --project Tests/Bots -- --room "EdenQA" [--host 127.0.0.1] [--port 7777]
-        [--count 1..11] [--mode mixed|attack|pass] [--delay-ms 100..5000] [--seed 42]
-    dotnet run --project Tests/Bots -- --smoke [--port 7777]
-    방 이름은 정확히 입력하세요. 기본은 빈자리 전체입니다. 비공개 방은 비밀번호를 물어봅니다.
-    --smoke는 로컬 서버에 6인 비공개 방을 만들어 한 라운드를 자동 검사합니다.
-    """;
 if (args.Length == 0 || args.Contains("--help"))
 {
-    Console.WriteLine(usage);
+    if (args.Length == 0) ReportUsage("방 번호 또는 방 이름을 지정하세요.");
+    else Console.WriteLine(BotOptions.Usage);
     return args.Length == 0 ? 2 : 0;
 }
 
-string host = "127.0.0.1", room = "", mode = "mixed";
-int port = TcpSession.DefaultPort, count = 0, delay = 1300, seed = 42;
-bool smoke = false;
+BotOptions options;
 try
 {
-    for (int i = 0; i < args.Length; i++)
-    {
-        string value() => ++i < args.Length ? args[i] : throw new ArgumentException();
-        switch (args[i])
-        {
-            case "--room": room = value().Trim(); break;
-            case "--host": host = value(); break;
-            case "--port": port = int.Parse(value()); break;
-            case "--count": count = int.Parse(value()); if (count < 1) throw new ArgumentException(); break;
-            case "--mode": mode = value(); break;
-            case "--delay-ms": delay = int.Parse(value()); break;
-            case "--seed": seed = int.Parse(value()); break;
-            case "--smoke": smoke = true; break;
-            default: throw new ArgumentException();
-        }
-    }
-    if (port is < 1 or > 65535 || string.IsNullOrWhiteSpace(host) || count > 11 ||
-        delay is < 100 or > 5000 || mode is not ("mixed" or "attack" or "pass") ||
-        (smoke ? host != "127.0.0.1" || room != "" || count != 0 : room.Length is < 1 or > 20))
-        throw new ArgumentException();
+    options = BotOptions.Parse(args);
 }
-catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+catch (ArgumentException error)
 {
-    Console.Error.WriteLine(usage);
+    ReportUsage(error.Message);
     return 2;
 }
 
 using var stop = new CancellationTokenSource();
+#if !EDEN_STANDALONE
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-using var log = new RunLog();
+#endif
+using var log = OpenLog(options.LogDirectory);
+if (log == null) return 1;
 var bots = new List<Bot>();
 var token = stop.Token;
 async Task<Bot> Connect(int index)
 {
-    var session = await TcpSession.ConnectAsync(host, port, token, enableHeartbeat: true);
-    var bot = new Bot(session, index, mode, seed, delay, log, token);
+    var bot = await Bot.Connect(options, index, log, token);
     bots.Add(bot);
-    await bot.Login();
     return bot;
 }
 
 try
 {
+    string? room = options.RoomName;
     string? password = null;
-    if (smoke)
+    if (options.Smoke)
     {
         room = $"Smoke{Guid.NewGuid():N}"[..13];
         password = Guid.NewGuid().ToString("N");
-        if (!args.Contains("--delay-ms")) delay = 150;
     }
-    log.Info($"{host}:{port} room={room} mode={mode} seed={seed} delay={delay}ms smoke={smoke}");
-    var first = await Connect(smoke ? 0 : 1);
-    if (smoke) await first.Create(room, password);
-    var target = await first.FindRoom(room);
-    int seats = checked((int)target.maxPlayers - (int)target.memberCount);
-    if (count == 0) count = seats;
-    if (target.isPlaying || count < 1 || count > 11 || count > seats)
-        throw new InvalidOperationException($"입장 불가. 진행 중={target.isPlaying}, 빈자리={seats}, 요청={count}");
-    if (target.hasPassword && !smoke)
+    log.Info($"{options.Host}:{options.Port} room={room ?? $"#{options.RoomId}"} mode={options.Mode} " +
+        $"seed={options.Seed} delay={options.DelayMs}ms smoke={options.Smoke} auto={options.Auto}");
+    if (options.Auto)
     {
-        password = Environment.GetEnvironmentVariable("EDEN_ROOM_PASSWORD");
-        if (string.IsNullOrEmpty(password))
-        {
-            Console.Write("방 비밀번호 (입력 숨김)> ");
-            password = "";
-            while (true)
-            {
-                while (!Console.KeyAvailable) await Task.Delay(50, token);
-                var key = Console.ReadKey(intercept: true);
-                token.ThrowIfCancellationRequested();
-                if (key.Key == ConsoleKey.Enter) break;
-                if (key.Key == ConsoleKey.Backspace && password.Length > 0) password = password[..^1];
-                else if (!char.IsControl(key.KeyChar)) password += key.KeyChar;
-            }
-            Console.WriteLine();
-        }
+        await RunAutomatic(options, log, stop);
+        return 0;
     }
+    var first = await Connect(options.Smoke ? 0 : 1);
+    if (options.Smoke) await first.Create(room!, password!);
+    var target = await first.FindRoom(room, options.RoomId);
+    int count = options.GetJoinCount(target);
+    if (count == 0)
+    {
+        log.Info($"방 #{target.roomId} 현재 {target.memberCount}명으로 목표 {options.Target}명 충족. 추가 입장 없이 종료합니다.");
+        return 0;
+    }
+    if (target.hasPassword && !options.Smoke)
+        password = await ReadPassword(token);
+
     for (int i = 1; i <= count; i++)
     {
-        var guest = i == 1 && !smoke ? first : await Connect(i);
+        var guest = i == 1 && !options.Smoke ? first : await Connect(i);
         await guest.Join(target.roomId, password);
     }
-    log.Info($"방 #{target.roomId} 봇 {count}명 준비 완료. Ctrl+C로 종료합니다.");
-    if (smoke)
+    log.Info($"방 #{target.roomId} 봇 {count}명 준비 완료.");
+    if (options.Smoke)
     {
         await first.Start(target.roomId);
-        stop.CancelAfter(TimeSpan.FromSeconds(60 + delay * 0.025));
+        stop.CancelAfter(TimeSpan.FromSeconds(60 + options.DelayMs * 0.025));
     }
     else log.Info($"Unity 방장이 게임 시작을 눌러 주세요. 현재 예상 인원 {target.memberCount + count}명 (최소 6명)");
 
@@ -114,11 +77,11 @@ try
         foreach (var bot in bots.ToArray())
         {
             if (await bot.Pump()) continue;
-            if (smoke) throw new InvalidOperationException("자동 검사 중 봇 퇴장");
+            if (options.Smoke) throw new InvalidOperationException("자동 검사 중 봇 퇴장");
             bots.Remove(bot);
             bot.Dispose();
         }
-        if (smoke && bots.All(b => b.RoundComplete))
+        if (options.Smoke && bots.All(b => b.FirstRoundComplete))
         {
             // 첫 턴 전에 기절한 봇은 턴을 받지 못할 수 있다.
             if (bots.Any(b => b.Nights != 3) || bots.All(b => b.Turns == 0) || log.Warnings != 0)
@@ -132,8 +95,8 @@ try
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested)
 {
-    log.Info(smoke ? "자동 검사 중단 또는 시간 초과" : "종료 요청");
-    return smoke ? 1 : 0;
+    log.Info(options.Smoke ? "자동 검사 중단 또는 시간 초과" : "종료 요청");
+    return options.Smoke ? 1 : 0;
 }
 catch (Exception error)
 {
@@ -145,3 +108,88 @@ finally
     foreach (var bot in bots) bot.Dispose();
     log.Info($"연결 종료. 경고 {log.Warnings}건");
 }
+
+static async Task RunAutomatic(BotOptions options, RunLog log, CancellationTokenSource stop)
+{
+    using var manager = new BotManager(options, log, stop.Token);
+    string? value = Environment.GetEnvironmentVariable("EDEN_UNITY_PID");
+    if (string.IsNullOrEmpty(value))
+    {
+        // 수동 --auto 실행은 Unity 프로세스의 수명과 무관하다.
+        await manager.Run();
+        return;
+    }
+
+    if (!int.TryParse(value, out int pid) || pid <= 0 || pid == Environment.ProcessId)
+        throw new ArgumentException("Unity 프로세스 번호가 잘못되었습니다.");
+
+    System.Diagnostics.Process parent;
+    try { parent = System.Diagnostics.Process.GetProcessById(pid); }
+    catch (ArgumentException) { return; } // 봇이 시작되기 전에 이미 종료됨
+    using (parent)
+    using (var self = System.Diagnostics.Process.GetCurrentProcess())
+    using (var watch = new CancellationTokenSource())
+    {
+        // 시작 전에 번호가 재사용된 경우를 거르고, 이후에는 같은 프로세스 핸들만 감시한다.
+        if (parent.HasExited || parent.StartTime.ToUniversalTime() > self.StartTime.ToUniversalTime()) return;
+        Task parentExit = parent.WaitForExitAsync(watch.Token);
+        Task run = manager.Run();
+        bool parentGone = await Task.WhenAny(parentExit, run) == parentExit;
+        if (parentGone) stop.Cancel();
+        watch.Cancel();
+        try { await run; }
+        finally
+        {
+            if (parentGone) log.Info("Unity 종료 감지. 봇 연결을 정리합니다.");
+        }
+    }
+}
+
+static RunLog? OpenLog(string? directory)
+{
+    try { return new RunLog(directory); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"로그 폴더를 열 수 없습니다. {e.Message}");
+        return null;
+    }
+}
+
+static void ReportUsage(string message)
+{
+    Console.Error.WriteLine(message);
+    Console.Error.WriteLine(BotOptions.Usage);
+#if EDEN_STANDALONE
+    using var errorLog = OpenLog(null);
+    errorLog?.Info($"ERROR {message}");
+#endif
+}
+
+static Task<string> ReadPassword(CancellationToken token)
+{
+    var password = BotOptions.RoomPassword;
+    if (!string.IsNullOrEmpty(password)) return Task.FromResult(password);
+#if !EDEN_STANDALONE
+    if (!Console.IsInputRedirected) return PromptPassword(token);
+#endif
+    throw new InvalidOperationException("비공개 방에 입장하려면 EDEN_ROOM_PASSWORD 환경 변수가 필요합니다.");
+}
+
+#if !EDEN_STANDALONE
+static async Task<string> PromptPassword(CancellationToken token)
+{
+    Console.Write("방 비밀번호 (입력 숨김)> ");
+    string password = "";
+    while (true)
+    {
+        while (!Console.KeyAvailable) await Task.Delay(50, token);
+        var key = Console.ReadKey(intercept: true);
+        token.ThrowIfCancellationRequested();
+        if (key.Key == ConsoleKey.Enter) break;
+        if (key.Key == ConsoleKey.Backspace && password.Length > 0) password = password[..^1];
+        else if (!char.IsControl(key.KeyChar)) password += key.KeyChar;
+    }
+    Console.WriteLine();
+    return password;
+}
+#endif
