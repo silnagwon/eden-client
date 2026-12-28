@@ -1,7 +1,19 @@
+using Eden.Network;
+using Eden.Room;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class ButtonManager : MonoBehaviour
 {
+    public void ReturnToMain()
+    {
+        if (RoomClient.Instance?.CurrentRoom != null) return;
+
+        // 메인에서 이름을 바꾸면 다음 접속 때 새 닉네임을 전송한다.
+        GamePacketHandler.Instance?.Network.Disconnect();
+        SceneManager.LoadScene("MainScene");
+    }
+
     public void Login()
     {
         Debug.Log("로그인");
