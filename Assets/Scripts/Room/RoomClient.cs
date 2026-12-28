@@ -35,6 +35,9 @@ namespace Eden.Room
         /// <summary>방에 들어가거나 방 상태가 바뀔 때마다 알립니다.</summary>
         public event Action<RoomStateNotification> RoomChanged;
 
+        // 직접 생성한 방만 알린다. 참가, 방장 위임, 재접속은 이 이벤트를 발생시키지 않는다.
+        internal event Action<uint, string> RoomCreated;
+
         /// <summary>방에서 나오면 이유를 알립니다. 스스로 나갔으면 null입니다.</summary>
         public event Action<string> RoomLeft;
 
@@ -103,7 +106,11 @@ namespace Eden.Room
         {
             var profile = await EnsureProfile();
             if (profile != Result.Ok) return profile;
-            return (await Request<CreateRoomResponse>(request)).result;
+            var connection = _network.Connection;
+            var response = await Request<CreateRoomResponse>(request);
+            if (response.result == Result.Ok && connection == _network.Connection)
+                RoomCreated?.Invoke(response.roomId, request.password);
+            return response.result;
         });
 
         public Task<Result> JoinRoomAsync(uint roomId, string password) => RunExclusive(async () =>

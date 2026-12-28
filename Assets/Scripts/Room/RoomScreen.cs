@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Eden.Exhibition;
 using Eden.Network.Protocol;
 using TMPro;
 using UnityEngine;
@@ -42,6 +43,10 @@ namespace Eden.Room
         private readonly List<RoomMemberSlot> _slots = new();
         private RoomStateNotification _room;
         private bool _busy;
+        private ExhibitionBotManager _bots;
+        private ExhibitionLobby _lobby;
+        private Button _retryBots;
+        private double _errorUntil;
 
         private void Awake()
         {
@@ -56,6 +61,7 @@ namespace Eden.Room
 
         private void OnEnable()
         {
+            _bots = Client.GetComponent<ExhibitionBotManager>();
             Client.RoomChanged += Show;
             Client.RoomLeft += Hide;
             if (Client.CurrentRoom != null) Show(Client.CurrentRoom);
@@ -66,11 +72,55 @@ namespace Eden.Room
         {
             if (_room == null || Client == null) return;
             _controls.interactable = !_busy && !Client.IsReconnecting;
+            if (_bots != null && _bots.Manages(_room) && _content.activeInHierarchy)
+            {
+                _lobby ??= new ExhibitionLobby();
+                bool error = Time.realtimeSinceStartupAsDouble < _errorUntil;
+                bool start = _lobby.ShouldStart(_bots, _room, error || _busy || _customize.gameObject.activeInHierarchy);
+                if (!error) _status.text = _lobby.Status;
+                ShowRetry(_lobby.ShowRetry);
+                if (start) OnMainButton();
+            }
+            else if (_lobby != null)
+            {
+                ClearExhibition();
+                if (!_room.isPlaying) _status.text = string.Empty;
+            }
             if (Client.IsReconnecting) _status.text = "서버에 다시 연결하는 중입니다.";
+        }
+
+        private void ShowRetry(bool visible)
+        {
+            if (visible && _retryBots == null)
+            {
+                // 대기실 하단의 꾸미기와 게임 시작 버튼 사이에 같은 모양의 버튼을 배치한다.
+                _retryBots = Instantiate(_mainButton, _mainButton.transform.parent);
+                _retryBots.name = "RetryBots";
+                var rect = (RectTransform)_retryBots.transform;
+                rect.anchoredPosition = (((RectTransform)_mainButton.transform).anchoredPosition +
+                    ((RectTransform)_customizeButton.transform).anchoredPosition) / 2;
+                _retryBots.GetComponentInChildren<TMP_Text>().text = "봇 재시도";
+                _retryBots.onClick = new Button.ButtonClickedEvent();
+                _retryBots.onClick.AddListener(() =>
+                {
+                    if (!_busy && _bots != null) _bots.Retry();
+                    ShowRetry(false);
+                });
+            }
+            if (_retryBots != null && _retryBots.gameObject.activeSelf != visible)
+                _retryBots.gameObject.SetActive(visible);
+        }
+
+        private void ClearExhibition()
+        {
+            _lobby = null;
+            _errorUntil = 0;
+            ShowRetry(false);
         }
 
         private void OnDisable()
         {
+            ClearExhibition();
             if (Client == null) return;
             Client.RoomChanged -= Show;
             Client.RoomLeft -= Hide;
@@ -78,6 +128,8 @@ namespace Eden.Room
 
         private void Show(RoomStateNotification room)
         {
+            _lobby?.OnRoomChanged(_room, room);
+            _errorUntil = 0;
             bool entered = _room == null;
             _room = room;
             if (entered)
@@ -130,6 +182,7 @@ namespace Eden.Room
 
         private void Hide(string reason)
         {
+            ClearExhibition();
             _room = null;
             _customize.Close();
             _content.SetActive(false);
@@ -141,7 +194,11 @@ namespace Eden.Room
 
         private void OnMainButton()
         {
-            if (Client.IsOwner) Run(Client.StartGameAsync);
+            if (Client.IsOwner)
+            {
+                _lobby?.StartRequested();
+                Run(Client.StartGameAsync);
+            }
             else Run(() => Client.SetReadyAsync(!IsReady(_room)));
         }
 
@@ -154,12 +211,16 @@ namespace Eden.Room
             {
                 var result = await request();
                 if (this != null && _room is { isPlaying: false })
+                {
                     _status.text = result == Result.Ok ? string.Empty : RoomPopup.Describe(result);
+                    if (result != Result.Ok) _errorUntil = Time.realtimeSinceStartupAsDouble + 3;
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
                 Debug.LogWarning($"방 요청 실패: {error}");
+                _errorUntil = Time.realtimeSinceStartupAsDouble + 3;
                 if (this != null) _status.text = "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
             }
             finally

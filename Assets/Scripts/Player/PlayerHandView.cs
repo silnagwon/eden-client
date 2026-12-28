@@ -54,7 +54,7 @@ public class PlayerHandView : MonoBehaviour
     private void OnDisable()
     {
         if (Drops != null) Drops.CancelDrag();
-        _hoveredCard = null;
+        SetHovered(_hoveredCard, false);
         _dragPreview = null;
         if (_sync != null)
         {
@@ -153,10 +153,22 @@ public class PlayerHandView : MonoBehaviour
             if (click == null)
                 click = rect.gameObject.AddComponent<HandCardClick>();
             click.Bind(this, rect);
-
-            // 뒤에 있는 카드를 나중에 그려 앞 카드의 오른쪽 가장자리를 덮습니다.
-            rect.SetSiblingIndex(i);
         }
+
+        RefreshCardOrder();
+    }
+
+    private void RefreshCardOrder()
+    {
+        // 같은 Canvas의 HandGrip은 손패보다 앞에 두고, 카드끼리만 순서를 바꾼다.
+        int index = 0;
+        foreach (var card in _layoutCards)
+        {
+            if (card == null || card == _selectedCard || card == _hoveredCard) continue;
+            card.SetSiblingIndex(index++);
+        }
+        if (_selectedCard != null && _selectedCard != _hoveredCard) _selectedCard.SetSiblingIndex(index++);
+        if (_hoveredCard != null) _hoveredCard.SetSiblingIndex(index);
     }
 
     private float BaseHeight(float offset) =>
@@ -178,7 +190,6 @@ public class PlayerHandView : MonoBehaviour
 
         _selectedCard = selected;
         ArrangeCards();
-        selected.SetAsLastSibling();
     }
 
     internal void SetCardInputEnabled(bool enabled)
@@ -228,8 +239,15 @@ public class PlayerHandView : MonoBehaviour
 
     internal void SetHovered(RectTransform card, bool hovered)
     {
-        if (hovered && _layoutCards.Contains(card)) _hoveredCard = card;
-        else if (_hoveredCard == card) _hoveredCard = null;
+        if (card == null) return;
+        if (hovered)
+        {
+            if (_hoveredCard == card || !_layoutCards.Contains(card)) return;
+        }
+        else if (_hoveredCard != card) return;
+
+        _hoveredCard = hovered ? card : null;
+        RefreshCardOrder();
     }
 
     private Transform LayoutParent => _layoutRoot != null ? _layoutRoot : transform;

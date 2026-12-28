@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: 7984681213295481350}
   - component: {fileID: 7689933714300599935}
   - component: {fileID: 5746075262046037138}
+  - component: {fileID: 6734567611280632297}
   m_Layer: 0
   m_Name: ServerNetwork
   m_TagString: Untagged
@@ -127,3 +128,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b58c71666949a0d45af0a6669eae5d4e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Eden.Game.GameSceneFlow
+--- !u!114 &6734567611280632297
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907544635191305114}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a6aacb2237e45edad27e641e080bc87, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Eden.Exhibition.ExhibitionBotManager
+  _config: {fileID: 11400000, guid: 66599ec6c11040fe8f766bf639c02657, type: 2}

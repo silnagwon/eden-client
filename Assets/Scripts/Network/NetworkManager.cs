@@ -22,6 +22,7 @@ namespace Eden.Network
         internal int PacketsPerFrame => Math.Max(1, _packetsPerFrame);
 
         internal TcpSession Connection => _session;
+        internal (string Host, int Port) ConnectedAddress => _address;
         public bool IsConnected => _session?.IsConnected == true;
         public event Action<IServerPacket> PacketReceived;
         internal double PacketReceivedAt { get; private set; }

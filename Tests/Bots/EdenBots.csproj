@@ -5,6 +5,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>annotations</Nullable>
   </PropertyGroup>
+  <!-- 전시용 배포에만 적용한다. 일반 dotnet run과 BotChecks는 콘솔 빌드를 사용한다. -->
+  <PropertyGroup Condition="'$(ExhibitionBuild)' == 'true'">
+    <OutputType>WinExe</OutputType>
+    <DefineConstants>$(DefineConstants);EDEN_STANDALONE</DefineConstants>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MemoryPack" Version="1.22.0" />
     <Compile Include="../../Assets/Scripts/Network/Core/*.cs;../../Assets/Scripts/Network/Protocol/*.cs" />

@@ -11,9 +11,23 @@ sealed class RunLog : IDisposable
     };
     public int Warnings { get; private set; }
 
-    public RunLog()
+    public static string DefaultDirectory
     {
-        var dir = Directory.CreateDirectory("Logs/EdenBots");
+        get
+        {
+#if EDEN_STANDALONE
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(root)) root = Path.GetTempPath();
+            return Path.Combine(root, "EdEN", "Logs", "EdenBots");
+#else
+            return Path.Combine("Logs", "EdenBots");
+#endif
+        }
+    }
+
+    public RunLog(string? directory = null)
+    {
+        var dir = Directory.CreateDirectory(directory ?? DefaultDirectory);
         var path = Path.Combine(dir.FullName, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Environment.ProcessId}.log");
         file = new StreamWriter(path) { AutoFlush = true };
         Console.WriteLine($"로그 {path}");
@@ -33,6 +47,10 @@ sealed class RunLog : IDisposable
 
     public void Packet(string name, string direction, object packet)
     {
+#if EDEN_STANDALONE
+        // 전시용은 장시간 운영 중에도 상태, 경고, 오류만 남긴다.
+        return;
+#else
         // 비밀번호, 타 방 목록, 채팅 및 참가자 닉네임은 저장하지 않는다.
         if (packet is HeartbeatResponse or ChatNotification or GetAllRoomResponse) return;
         object data = packet switch
@@ -44,6 +62,7 @@ sealed class RunLog : IDisposable
             _ => packet
         };
         file.WriteLine($"{DateTimeOffset.Now:O} {name} {direction} {packet.GetType().Name} {JsonSerializer.Serialize(data, json)}");
+#endif
     }
 
     public void Dispose() => file.Dispose();

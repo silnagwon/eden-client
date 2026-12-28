@@ -1,5 +1,7 @@
+using Eden.Game;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -10,7 +12,9 @@ namespace Eden
     {
         [SerializeField] private TMP_InputField _name;
         [SerializeField] private Button _loginButton;
-        [SerializeField] private Button _quitButton;
+        [SerializeField] private CanvasGroup _menuInput;
+        [SerializeField] private Button _settingsButton;
+        [SerializeField] private SettingsPopup _settings;
         [SerializeField] private string _nextScene = "CreateRoomScene";
 
         private void Awake()
@@ -18,7 +22,14 @@ namespace Eden
             _name.characterLimit = PlayerProfile.NicknameMaxLength;
             _name.text = PlayerProfile.Nickname;
             _loginButton.onClick.AddListener(Login);
-            _quitButton.onClick.AddListener(QuitGame);
+            _settingsButton.onClick.AddListener(() => _settings.Open(_menuInput));
+            _settings.ExitRequested += QuitGame;
+        }
+
+        private void Update()
+        {
+            if (_settings.IsOpen && Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                _settings.Close();
         }
 
         private static void QuitGame()
